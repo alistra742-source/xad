@@ -155,3 +155,16 @@ Every saved token goes into `token_log`. A new token closes the old row with
 `replaced_at` and opens a new one. The admin panel shows the whole list under
 the account, newest first, with the state, the IP and both times. Old tokens
 stay readable. Every read is written to the server log.
+
+## One address per order
+
+Each payment takes its next index from the Postgres sequence `wallet_idx_seq`
+and the address is written to `wallet_indices`, which has a unique key on
+`(coin, address)`. If an address was ever used for that coin, the allocator
+skips it and takes the next index. Deleted rows, expired orders and a reset
+of the payments table do not bring an old address back. Old payments are
+backfilled at boot with the index `id + WALLET_INDEX_OFFSET`.
+
+The active price is printed at boot: `[boot] plan price $0.20 (default)`.
+If the line says `(from PRICE_USD env)`, the host has a `PRICE_USD` variable
+and that value wins. Remove it or set it to `0.20` to use the new price.

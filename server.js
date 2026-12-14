@@ -9,6 +9,7 @@ const bcrypt = require('bcryptjs');
 const db = require('./lib/db');
 const auth = require('./lib/auth');
 const wallet = require('./lib/wallet');
+const indices = require('./lib/indices');
 const { amountFor } = require('./lib/prices');
 const payments = require('./lib/payments');
 const discord = require('./lib/discord');
@@ -252,8 +253,12 @@ app.post(
       [req.user.id, coin, amount, unitUsd, usd]
     );
     const row = ins.rows[0];
-    const node = wallet.derive(coin, row.id + Number(process.env.WALLET_INDEX_OFFSET || 0));
-    const upd = await db.q(`UPDATE payments SET address = $2 WHERE id = $1 RETURNING *`, [row.id, node.address]);
+    const alloc = await indices.allocate(coin, row.id);
+    const node = alloc.node;
+    const upd = await db.q(
+      `UPDATE payments SET address = $2, derivation_index = $3 WHERE id = $1 RETURNING *`,
+      [row.id, node.address, alloc.index]
+    );
     console.log(`[pay] new order id=${row.id} user=${req.user.id} ${coin} ${node.address} want=${amount}`);
     res.json({ payment: publicPayment(upd.rows[0]), usd, unitUsd, toleranceUsd: toleranceUsd() });
   })
@@ -682,6 +687,15 @@ function requiredEnv() {
   if (!process.env.ADMIN_KEY) missing.push('ADMIN_KEY');
   if (!process.env.DATABASE_URL) missing.push('DATABASE_URL');
   if (missing.length) console.error('[boot] missing env: ' + missing.join(', '));
+  // Make the active price obvious in the deploy log. An old PRICE_USD value in
+  // the host settings is the usual reason a site still shows the old price.
+  const rawPrice = process.env.PRICE_USD;
+  const price = Number(rawPrice == null || rawPrice === '' ? 0.2 : rawPrice);
+  console.log(
+    `[boot] plan price $${price.toFixed(2)}` +
+      (rawPrice != null && rawPrice !== '' ? ' (from PRICE_USD env)' : ' (default)') +
+      `, tolerance $${toleranceUsd().toFixed(2)}`
+  );
   return missing;
 }
 
@@ -707,6 +721,12 @@ async function boot() {
   });
   const ok = await connectDb(12);
   if (ok) {
+    try {
+      const top = await indices.seed();
+      console.log(`[wallet] index sequence at ${top}; next address uses ${top + 1}`);
+    } catch (err) {
+      console.error('[wallet] index seed failed:', err.message);
+    }
     payments.start();
     discord.resumeAll().catch((err) => console.error('[discord] resume failed:', err.message));
   } else {
