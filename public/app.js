@@ -127,7 +127,11 @@ function renderTopbar() {
       esc(state.me.username) +
       '</span><button class="btn ghost sm" id="logout">Log out</button></div>';
   } else {
-    right = '<div class="navlinks"><button class="btn primary sm" data-go="/login">Sign in</button></div>';
+    right =
+      '<div class="navlinks">' +
+      '<button class="btn ghost sm" data-go="/login">Sign in</button>' +
+      '<button class="btn primary sm" data-go="/login?signup">Create account</button>' +
+      '</div>';
   }
 
   topbar.innerHTML =
@@ -150,57 +154,91 @@ function renderTopbar() {
 
 /* ---------------------------------------------------------------- views --- */
 
+const FEATURES = [
+  ['Message loop', 'Write up to 20 messages. The loop plays them in order, then starts again. Stop it with one click.'],
+  ['Typing state', 'Each message shows a typing state first. The time follows the length of the text, like a person writing.'],
+  ['Natural timing', 'A random gap between passes, a fresh channel order each pass, and a longer break now and then. No fixed clock.'],
+  ['Media on every message', 'Up to 8 images and 4 videos go out with each message. Remove any one with a click.'],
+  ['Browser-shaped client', 'Every call carries the headers of a normal browser session, not a bare script.'],
+  ['Live send log', 'See each channel and its result. A rejected token stops the loop by itself.'],
+];
+
 function viewAuth(mode) {
   clearTimers();
   const signup = mode === 'signup';
   app.innerHTML =
     '<section class="hero fade">' +
-    '<span class="eyebrow"><i class="dot"></i> access gate</span>' +
-    '<h1 class="shine">One login.<br>One account.<br>Everything after that.</h1>' +
-    '<p class="lead">Create an account to reach Main and Pricing. Pro unlocks the scheduler, images, video and auto reply. Pay in SOL, LTC or ETH.</p>' +
-    '<div class="statline">' +
-    '<div class="stat"><b>3</b><span class="muted">coins</span></div>' +
-    '<div class="stat"><b>$3</b><span class="muted">per month</span></div>' +
-    '<div class="stat"><b>1h</b><span class="muted">payment window</span></div>' +
-    '</div>' +
+    '<span class="eyebrow"><i class="dot"></i> ' + (signup ? 'create account' : 'sign in') + '</span>' +
+    '<h1 class="shine">' + (signup ? 'Messages that look human.' : 'Welcome back.') + '</h1>' +
+    '<p class="lead">' + (signup
+      ? 'AutoAdv runs your message loop with a typing state, natural gaps and a fresh channel order on every pass. Set it up once, then start and stop it when you want.'
+      : 'Sign in to open your dashboard, your config and your send log.') +
+    '</p>' +
     '</section>' +
     '<section class="grid2 fade">' +
     '<div class="card hover">' +
     '<div class="row spread" style="margin-bottom:16px">' +
-    '<h2>' + (signup ? 'Create account' : 'Welcome back') + '</h2>' +
+    '<h2>' + (signup ? 'Create account' : 'Sign in') + '</h2>' +
     '<span class="badge">' + (signup ? 'sign up' : 'log in') + '</span>' +
     '</div>' +
-    '<form id="authform" class="stack" style="gap:14px">' +
+    '<form id="authform" class="stack" style="gap:14px" novalidate>' +
     '<div class="field"><label class="label" for="u">Username</label>' +
-    '<input class="input" id="u" name="username" autocomplete="username" placeholder="your handle" required></div>' +
+    '<input class="input" id="u" name="username" autocomplete="username" placeholder="your handle"></div>' +
     '<div class="field"><label class="label" for="p">Password</label>' +
-    '<input class="input" id="p" name="password" type="password" autocomplete="' + (signup ? 'new-password' : 'current-password') + '" placeholder="at least 6 characters" required></div>' +
+    '<input class="input" id="p" name="password" type="password" autocomplete="' + (signup ? 'new-password' : 'current-password') + '" placeholder="at least 6 characters"></div>' +
     '<div class="err" id="autherr"></div>' +
-    '<button class="btn primary wide" type="submit">' + (signup ? 'Create account' : 'Log in') + '</button>' +
+    '<button class="btn primary wide" type="submit" id="authbtn">' + (signup ? 'Create account' : 'Sign in') + '</button>' +
     '</form>' +
     '<div class="hairline"></div>' +
     '<div class="muted">' + (signup ? 'Already have an account? ' : 'No account yet? ') +
     '<button class="navlink" style="padding:0;color:#fff" data-go="/login' + (signup ? '' : '?signup') + '">' +
-    (signup ? 'Log in' : 'Create one') + '</button></div>' +
+    (signup ? 'Sign in' : 'Create one') + '</button></div>' +
     '</div>' +
     '<div class="card">' +
-    '<span class="eyebrow" style="margin-bottom:14px"><i class="dot"></i> included in pro</span>' +
+    '<span class="eyebrow" style="margin-bottom:14px"><i class="dot"></i> what you get</span>' +
     '<div class="stack" style="gap:12px;margin-top:10px">' +
-    ['1 account slot', 'Image drops, 8 per message', 'Video drops, 4 per message', 'Auto reply DM', 'Message loop with stop control', 'Live send log'].map((f) =>
+    ['One config per account', 'Up to 8 images and 4 videos per message', 'Auto reply DM', 'Message loop with stop control', 'Typing state and natural gaps', 'Live send log per channel'].map((f) =>
       '<div class="checkline">' + CHECK + '<span>' + f + '</span></div>'
     ).join('') +
     '</div>' +
     '<div class="hairline"></div>' +
-    '<p class="muted">Keys open Pro without a wallet. One key, one account.</p>' +
+    '<p class="muted">Already have a key? Sign in, then open Pricing to redeem it.</p>' +
+    '</div>' +
+    '</section>' +
+    '<section class="fade" style="margin-top:34px">' +
+    '<span class="eyebrow"><i class="dot"></i> how it works</span>' +
+    '<h2 style="margin:12px 0 18px">Three steps to a running loop.</h2>' +
+    '<div class="grid3">' +
+    [['1', 'Create an account', 'One username, one password. You are signed in at once.'],
+     ['2', 'Open Manage', 'Save your user token, your messages, the channel ids and the media.'],
+     ['3', 'Press Start', 'The loop runs. Watch the send log, stop it when you want.']].map((s) =>
+      '<div class="card"><div class="row" style="gap:10px;align-items:baseline"><span class="badge">' + s[0] + '</span><b>' + s[1] + '</b></div>' +
+      '<p class="muted" style="margin-top:8px">' + s[2] + '</p></div>'
+    ).join('') +
+    '</div>' +
+    '</section>' +
+    '<section class="fade" style="margin-top:34px">' +
+    '<span class="eyebrow"><i class="dot"></i> features</span>' +
+    '<h2 style="margin:12px 0 18px">What AutoAdv does.</h2>' +
+    '<div class="grid3">' +
+    FEATURES.map((f) =>
+      '<div class="card hover"><div class="checkline" style="margin-bottom:10px">' + CHECK + '<b>' + f[0] + '</b></div>' +
+      '<p class="muted">' + f[1] + '</p></div>'
+    ).join('') +
     '</div>' +
     '</section>';
 
   document.getElementById('authform').onsubmit = async (e) => {
     e.preventDefault();
     const err = document.getElementById('autherr');
+    const btn = document.getElementById('authbtn');
     err.textContent = '';
     const username = document.getElementById('u').value.trim();
     const password = document.getElementById('p').value;
+    if (username.length < 3) return (err.textContent = 'username needs at least 3 characters');
+    if (password.length < 6) return (err.textContent = 'password needs at least 6 characters');
+    btn.disabled = true;
+    btn.textContent = signup ? 'Creating…' : 'Signing in…';
     try {
       await api(signup ? '/api/auth/signup' : '/api/auth/login', { body: { username, password } });
       await loadMe();
@@ -208,6 +246,8 @@ function viewAuth(mode) {
       go('/');
     } catch (ex) {
       err.textContent = ex.message;
+      btn.disabled = false;
+      btn.textContent = signup ? 'Create account' : 'Sign in';
     }
   };
   app.querySelectorAll('[data-go]').forEach((el) => (el.onclick = () => go(el.dataset.go)));
@@ -229,36 +269,36 @@ function viewMain() {
     '<span class="eyebrow"><i class="dot ' + (pro ? '' : 'off') + '"></i> ' + (pro ? 'pro active' : 'free account') + '</span>' +
     '<h1>Welcome back,<br><span class="shine">' + esc(state.me ? state.me.username : '') + '.</span></h1>' +
     '<p class="lead">' + (pro
-      ? 'Your plan is live until ' + fmtDate(expires) + '. Open Manage to run the scheduler.'
-      : 'Main is open. Pricing holds the Pro plan — unlock Manage, images, video and auto reply.') +
+      ? 'Your plan is live until ' + fmtDate(expires) + '. Open Manage to run the loop.'
+      : 'Your account is ready. Open Manage to set up the loop, or Pricing to unlock Pro.') +
     '</p>' +
     '<div class="hero-actions">' +
-    '<button class="btn primary" data-go="' + (pro ? '/manage' : '/pricing') + '">' + (pro ? 'Open Manage' : 'Unlock Pro — $3/mo') + '</button>' +
-    '<button class="btn ghost" data-go="/pricing">' + (pro ? 'Billing' : 'See what is inside') + '</button>' +
+    '<button class="btn primary" data-go="' + (pro ? '/manage' : '/pricing') + '">' + (pro ? 'Open Manage' : 'Open Pricing') + '</button>' +
+    '<button class="btn ghost" data-go="/pricing">' + (pro ? 'Billing' : 'See plans') + '</button>' +
     '</div>' +
     '</section>' +
     '<section class="grid3 fade" style="margin-bottom:18px">' +
-    [['Plan', pro ? 'Pro' : 'None', pro ? 'renews monthly' : 'no active plan'],
-     ['Expires', expires ? fmtDate(expires) : '—', pro ? '30 days per payment' : 'pay or redeem a key'],
-     ['Scheduler', (state.cfg && state.cfg.running) ? 'Running' : 'Idle', (state.cfg && state.cfg.tokenValid) ? 'token valid' : 'token not set']]
+    [['Plan', pro ? 'Pro' : 'Free', pro ? 'active' : 'no plan yet'],
+     ['Renews', expires ? fmtDate(expires) : '—', pro ? 'monthly' : 'not started'],
+     ['Loop', (state.cfg && state.cfg.running) ? 'Running' : 'Idle', (state.cfg && state.cfg.tokenValid) ? 'token valid' : 'token not set']]
       .map((s) =>
         '<div class="card"><div class="stat"><span class="muted">' + s[0] + '</span><b>' + s[1] + '</b><span class="muted">' + s[2] + '</span></div></div>'
       ).join('') +
     '</section>' +
     '<section class="grid2 fade">' +
     '<div class="card hover">' +
-    '<div class="row spread"><span class="eyebrow">pricing</span><span class="badge">one plan</span></div>' +
-    '<h2 style="margin:12px 0 6px">Pro — $3 / month</h2>' +
-    '<p>One account. Images and video on every message. Auto reply DM. Pay with SOL, LTC or ETH, or open it with a key.</p>' +
-    '<div class="hairline"></div>' +
-    '<button class="btn primary" data-go="/pricing">Go to Pricing</button>' +
-    '</div>' +
-    '<div class="card hover">' +
     '<div class="row spread"><span class="eyebrow">manage</span><span class="badge ' + (pro ? 'on' : '') + '">' + (pro ? 'unlocked' : 'locked') + '</span></div>' +
     '<h2 style="margin:12px 0 6px">Your config</h2>' +
     '<p>User token, message list, channel ids, wait rate, media. Start and stop at any time.</p>' +
     '<div class="hairline"></div>' +
     '<button class="btn ' + (pro ? 'primary' : 'ghost') + '" data-go="/manage">' + (pro ? 'Manage now' : 'Preview Manage') + '</button>' +
+    '</div>' +
+    '<div class="card hover">' +
+    '<div class="row spread"><span class="eyebrow">delivery</span><span class="badge on">live</span></div>' +
+    '<h2 style="margin:12px 0 6px">Built to look human</h2>' +
+    '<p>Typing state before each message. Fresh channel order every pass. Random gaps and breaks. A browser-shaped client on every call.</p>' +
+    '<div class="hairline"></div>' +
+    '<button class="btn ghost" data-go="/manage">See the settings</button>' +
     '</div>' +
     '</section>' +
     '<section class="card flush fade" style="margin-top:18px">' +
@@ -277,7 +317,7 @@ async function loadOrders() {
   try {
     const { payments } = await api('/api/payments');
     if (!payments.length) {
-      box.innerHTML = '<div class="muted" style="padding:0 20px 20px">No orders yet. Pricing starts one.</div>';
+      box.innerHTML = '<div class="muted" style="padding:0 20px 20px">No orders yet.</div>';
       return;
     }
     box.innerHTML =
@@ -299,24 +339,24 @@ function viewPricing() {
   app.innerHTML =
     '<section class="hero fade" style="padding-bottom:6px">' +
     '<span class="eyebrow"><i class="dot"></i> pricing</span>' +
-    '<h1>One plan. <span class="shine">Three coins.</span></h1>' +
-    '<p class="lead">Pro is $3 a month. Pay from any wallet, or open it with a key. The address closes one hour after it is made; the plan stays for thirty days.</p>' +
+    '<h1>Simple plans. <span class="shine">No surprises.</span></h1>' +
+    '<p class="lead">Start free. Move to Pro when you want the full loop, media and auto reply.</p>' +
     '</section>' +
     '<section class="grid2 fade">' +
     '<div class="card hover">' +
     '<div class="row spread"><span class="badge on">pro</span><span class="muted">billed monthly</span></div>' +
     '<div class="row" style="align-items:baseline;gap:8px;margin:14px 0 4px">' +
     '<span class="big-amount" style="font-size:44px">$3</span><span class="muted">/ month</span></div>' +
-    '<p>Everything the scheduler needs. One config, one user token, unlimited messages in the loop.</p>' +
+    '<p>Everything the loop needs. One config, one user token, unlimited messages.</p>' +
     '<div class="hairline"></div>' +
     '<div class="stack" style="gap:11px">' +
-    ['1 account configuration', 'Image access — 8 per message', 'Video access — 4 per message', 'Auto reply DM', 'Multiple messages, looped', 'Typing indicator before each send', 'Random gaps, order and breaks', 'Send log with per-channel result'].map((f) =>
+    ['1 account configuration', 'Image access — 8 per message', 'Video access — 4 per message', 'Auto reply DM', 'Multiple messages, looped', 'Typing state before each send', 'Random gaps, order and breaks', 'Send log with per-channel result'].map((f) =>
       '<div class="checkline">' + CHECK + '<span>' + f + '</span></div>'
     ).join('') +
     '</div>' +
     '<div class="hairline"></div>' +
-    '<button class="btn primary wide" id="buy">' + (pro ? 'Extend 30 days' : 'Buy Pro') + '</button>' +
-    '<p class="hint" style="margin-top:10px">Pick SOL, LTC or ETH on the next screen. A fresh address is made for each order.</p>' +
+    '<button class="btn primary wide" id="buy">' + (pro ? 'Extend plan' : 'Get Pro') + '</button>' +
+    '<p class="hint" style="margin-top:10px">Pay with a wallet or open Pro with a key. Your plan starts the moment the payment lands.</p>' +
     '</div>' +
     '<div class="stack">' +
     '<div class="card hover">' +
@@ -330,12 +370,12 @@ function viewPricing() {
     '<div class="err" id="keyerr" style="margin-top:8px"></div>' +
     '</div>' +
     '<div class="card">' +
-    '<span class="eyebrow">payment flow</span>' +
+    '<span class="eyebrow">how it works</span>' +
     '<div class="stack" style="gap:10px;margin-top:12px">' +
-    [['1', 'Pick a coin', 'SOL, LTC or ETH.'],
-     ['2', 'Send to the address', 'The exact amount is shown.'],
-     ['3', 'Wait for confirm', 'The watcher checks every 20s.'],
-     ['4', 'Pro is added', '30 days, on top of the current plan.']].map((s) =>
+    [['1', 'Choose a payment method', 'A private address is made for you.'],
+     ['2', 'Send the amount shown', 'The amount is fixed while the order is open.'],
+     ['3', 'We watch the network', 'Every open address is checked around the clock.'],
+     ['4', 'Pro turns on', 'Your plan starts at once. No waiting for a person.']].map((s) =>
       '<div class="row" style="gap:12px;align-items:flex-start"><span class="badge" style="min-width:26px;justify-content:center">' + s[0] + '</span>' +
       '<div><b style="font-weight:600">' + s[1] + '</b><div class="muted">' + s[2] + '</div></div></div>'
     ).join('') +
@@ -381,9 +421,9 @@ async function viewAwaiting() {
 
   app.innerHTML =
     '<section class="hero fade" style="padding-bottom:6px">' +
-    '<span class="eyebrow"><i class="dot"></i> awaiting payment</span>' +
-    '<h1>Pick the coin.<br><span class="shine">The address is yours.</span></h1>' +
-    '<p class="lead">A new address is derived for every order. It stays open for one hour. After the network confirms your payment, Pro is added at once.</p>' +
+    '<span class="eyebrow"><i class="dot"></i> checkout</span>' +
+    '<h1>Choose a method.<br><span class="shine">The address is yours.</span></h1>' +
+    '<p class="lead">A private address is made for your order. Pro turns on the moment the payment lands.</p>' +
     '</section>' +
     '<section class="grid3 fade" style="margin-bottom:18px">' +
     COINS.map((c) =>
@@ -462,8 +502,8 @@ function showPayment(p, usd, unitUsd) {
     '<span id="paystatus">' + statusBadge(p) + '</span></div>' +
     (restore
       ? '<div class="card" style="margin-top:14px;border-color:rgba(255,225,170,.28)"><div class="row spread" style="gap:10px">' +
-        '<div><b>$3 in, instantly</b><div class="muted">Add your user token now so the loop starts the second the wallet fills.</div></div>' +
-        '<button class="btn sm" id="addtoken">Add token</button></div>' +
+        '<div><b>Get ready while you pay</b><div class="muted">Save your user token now. The loop can start the second the payment lands.</div></div>' +
+        '</div>' +
         '<input class="input mono" id="tokennow" type="password" placeholder="your Discord user token" style="margin-top:10px">' +
         '<button class="btn primary sm" id="savetoken" style="margin-top:8px">Save token</button></div>'
       : '') +
@@ -471,11 +511,11 @@ function showPayment(p, usd, unitUsd) {
     '<div><div class="muted">send exactly</div><div class="big-amount">' + p.expected + ' ' + esc(p.ticker) + '</div>' +
     (usd ? '<div class="muted">≈ $' + Number(usd).toFixed(2) + ' at $' + Number(unitUsd).toFixed(2) + '/' + esc(p.ticker) + '</div>' : '') +
     '</div>' +
-    '<div style="text-align:right"><div class="muted">window closes in</div><div class="timer" id="paytimer">' + mmss(left) + '</div></div>' +
+    '<div style="text-align:right"><div class="muted">amount held for</div><div class="timer" id="paytimer">' + mmss(left) + '</div></div>' +
     '</div>' +
     '<div class="progress" style="margin:12px 0 16px"><i id="paybar" style="width:' + pct + '%"></i></div>' +
     '<div class="address"><span style="flex:1">' + esc(p.address) + '</span><button class="btn sm" id="copyaddr">Copy</button></div>' +
-    '<p class="hint" style="margin-top:12px">Send only ' + esc(p.ticker) + ' to this address. The watcher reads the chain every 20 seconds and adds 30 days of Pro when the amount lands.</p>' +
+    '<p class="hint" style="margin-top:12px">Send only ' + esc(p.ticker) + ' to this address. We watch the network and turn Pro on as soon as the payment lands.</p>' +
     '<div class="hairline"></div>' +
     '<div class="row spread"><button class="btn ghost sm" id="backcoins">New order</button>' +
     '<button class="btn ghost sm" id="refreshpay">Check now</button></div>' +
@@ -497,7 +537,7 @@ function showPayment(p, usd, unitUsd) {
       try {
         await api('/api/config', { body: { token, messages: ['Hi'], channels: '' } });
         sessionStorage.setItem('autoadv_pending', '1');
-        toast('token saved — the loop starts on payment', 'ok');
+        toast('token saved — ready when the payment lands', 'ok');
         saveTok.textContent = 'Saved';
       } catch (err) {
         toast(err.message, 'bad');
@@ -528,7 +568,7 @@ async function pollPayment(id) {
     if (s) s.innerHTML = statusBadge(payment);
     if (payment.credited) {
       clearTimers();
-      toast('payment confirmed — Pro added', 'ok');
+      toast('payment received — Pro is on', 'ok');
       await loadMe();
       app.querySelectorAll('.card.fade').forEach((c) => c.classList.add('hover'));
       const box = document.getElementById('paybox');
@@ -536,7 +576,7 @@ async function pollPayment(id) {
         box.insertAdjacentHTML(
           'afterbegin',
           '<div class="card fade" style="margin-bottom:16px;border-color:rgba(190,255,190,.3)"><div class="row spread">' +
-            '<div><b>Pro is active</b><div class="muted">30 days were added to your account.</div></div>' +
+            '<div><b>Pro is active</b><div class="muted">Your plan is on. Open Manage to start the loop.</div></div>' +
             '<button class="btn primary sm" data-go-manage>Manage</button></div></div>'
         );
       const b = box && box.querySelector('[data-go-manage]');
@@ -551,11 +591,11 @@ function locked() {
   clearTimers();
   app.innerHTML =
     '<section class="card fade locked" style="margin-top:8vh">' +
-    '<span class="badge wait">pro required</span>' +
+    '<span class="badge wait">pro</span>' +
     '<h2>Manage is part of Pro.</h2>' +
-    '<p style="max-width:44ch">One payment opens the config: user token, messages, channels, wait rate, images and video.</p>' +
+    '<p style="max-width:44ch">Pro opens the config: user token, messages, channels, wait rate, images and video.</p>' +
     '<div class="row" style="justify-content:center">' +
-    '<button class="btn primary" data-go="/pricing">See Pricing — $3/mo</button>' +
+    '<button class="btn primary" data-go="/pricing">Open Pricing</button>' +
     '<button class="btn ghost" data-go="/pricing">Redeem a key</button>' +
     '</div></section>';
   app.querySelectorAll('[data-go]').forEach((el) => (el.onclick = () => go(el.dataset.go)));
@@ -579,7 +619,7 @@ async function viewManage() {
     '<section class="hero fade" style="padding-bottom:4px">' +
     '<span class="eyebrow"><i class="dot ' + (c.running ? '' : 'off') + '"></i> ' + (c.running ? 'loop running' : 'loop idle') + '</span>' +
     '<h1>Manage<span class="shine">.</span></h1>' +
-    '<p class="lead">One config. Save the user token, the messages, the channels and the media. Start when ready; stop at any time.</p>' +
+    '<p class="lead">One config. Save the user token, the messages, the channels and the media. Start when ready, stop at any time.</p>' +
     '</section>' +
     '<section class="grid2 fade">' +
     '<div class="card">' +
@@ -594,10 +634,10 @@ async function viewManage() {
     '<span class="hint">' + (c.tokenValid ? 'A token is saved and was checked by Discord.' : 'The account token of the account that sends. Three parts, no "Bot" prefix. It is checked the moment you save it and stored encrypted.') + '</span></div>' +
     '<div class="field"><label class="label">Wait rate (seconds)</label>' +
     '<input class="input mono" id="cwait" type="number" min="3" max="3600" value="' + Number(c.waitSeconds) + '">' +
-    '<span class="hint">Time between passes of the loop. Minimum 3 seconds. Each gap gets a small random spread on top, and now and then a longer break.</span></div>' +
+    '<span class="hint">Time between passes. Each gap gets a small random spread, and now and then a longer break.</span></div>' +
     '<div class="field"><label class="label" for="cch">Channel ids</label>' +
     '<textarea class="textarea" id="cch" placeholder="112233445566778899, 998877665544332211">' + esc(c.channels) + '</textarea>' +
-    '<span class="hint">Commas, dots or spaces all work. Each pass sends to every channel, in a fresh order, with a typing state and a short gap between each.</span></div>' +
+    '<span class="hint">Commas, dots or spaces all work. Each pass sends to every channel in a fresh order, with a typing state and a short gap between each.</span></div>' +
     '</div>' +
     '</div>' +
     '<div class="stack">' +
@@ -921,7 +961,8 @@ async function render() {
 
   if (!state.me) {
     if (r === '/login') return viewAuth(qs.includes('signup') ? 'signup' : 'login');
-    return viewAuth('login');
+    // A first visit lands on sign up, not on a login form.
+    return viewAuth('signup');
   }
 
   if (r === '/' ) return viewMain();

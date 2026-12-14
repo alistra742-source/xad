@@ -193,6 +193,8 @@ app.get(
   })
 );
 
+// One order per account. A second click returns the open order, so the
+// address on screen never changes under the user.
 app.post(
   '/api/checkout',
   auth.requireUser,
@@ -201,11 +203,16 @@ app.post(
     if (!wallet.COINS[coin]) return res.status(400).json({ error: 'pick solana, litecoin or ethereum' });
 
     const open = await db.q(
-      `SELECT count(*)::int AS n FROM payments
-        WHERE user_id = $1 AND status = 'pending' AND expires_at > now()`,
+      `SELECT * FROM payments
+        WHERE user_id = $1 AND status = 'pending' AND expires_at > now()
+        ORDER BY id DESC LIMIT 1`,
       [req.user.id]
     );
-    if (open.rows[0].n >= 3) return res.status(429).json({ error: 'you already have 3 open orders' });
+    if (open.rows[0]) {
+      const p = open.rows[0];
+      const { usd, unitUsd } = await amountFor(p.coin).catch(() => ({ usd: null, unitUsd: null }));
+      return res.json({ payment: publicPayment(p), usd, unitUsd, reused: true });
+    }
 
     const { amount, unitUsd, usd } = await amountFor(coin);
     const ins = await db.q(
