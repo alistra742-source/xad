@@ -96,6 +96,10 @@ function publicPayment(row) {
   };
 }
 
+function toleranceUsd() {
+  return Number(process.env.TOLERANCE_USD == null ? 0.7 : process.env.TOLERANCE_USD);
+}
+
 function keyCode() {
   const A = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
   const bytes = crypto.randomBytes(12);
@@ -229,21 +233,21 @@ app.post(
     if (open.rows[0]) {
       const p = open.rows[0];
       const { usd, unitUsd } = await amountFor(p.coin).catch(() => ({ usd: null, unitUsd: null }));
-      return res.json({ payment: publicPayment(p), usd, unitUsd, reused: true });
+      return res.json({ payment: publicPayment(p), usd, unitUsd, toleranceUsd: toleranceUsd(), reused: true });
     }
 
     const { amount, unitUsd, usd } = await amountFor(coin);
     const ins = await db.q(
-      `INSERT INTO payments (user_id, coin, expected, expires_at)
-       VALUES ($1, $2, $3, now() + interval '1 hour')
+      `INSERT INTO payments (user_id, coin, expected, unit_usd, expires_at)
+       VALUES ($1, $2, $3, $4, now() + interval '1 hour')
        RETURNING *`,
-      [req.user.id, coin, amount]
+      [req.user.id, coin, amount, unitUsd]
     );
     const row = ins.rows[0];
     const node = wallet.derive(coin, row.id + Number(process.env.WALLET_INDEX_OFFSET || 0));
     const upd = await db.q(`UPDATE payments SET address = $2 WHERE id = $1 RETURNING *`, [row.id, node.address]);
     console.log(`[pay] new order id=${row.id} user=${req.user.id} ${coin} ${node.address} want=${amount}`);
-    res.json({ payment: publicPayment(upd.rows[0]), usd, unitUsd });
+    res.json({ payment: publicPayment(upd.rows[0]), usd, unitUsd, toleranceUsd: toleranceUsd() });
   })
 );
 
