@@ -97,10 +97,6 @@ function publicPayment(row) {
   };
 }
 
-function toleranceUsd() {
-  return Number(process.env.TOLERANCE_USD == null ? 0.1 : process.env.TOLERANCE_USD);
-}
-
 function keyCode() {
   const A = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
   const bytes = crypto.randomBytes(12);
@@ -240,7 +236,7 @@ app.post(
       // closed the same way.
       const samePrice = p.price_usd != null && Math.abs(Number(p.price_usd) - usd) < 0.0001;
       if (samePrice) {
-        return res.json({ payment: publicPayment(p), usd, unitUsd, toleranceUsd: toleranceUsd(), reused: true });
+        return res.json({ payment: publicPayment(p), usd, unitUsd, reused: true });
       }
       await db.q(`UPDATE payments SET status = 'expired' WHERE id = $1 AND status = 'pending'`, [p.id]);
       console.log(`[pay] closed stale order id=${p.id} price=${p.price_usd} now=${usd}`);
@@ -260,7 +256,7 @@ app.post(
       [row.id, node.address, alloc.index]
     );
     console.log(`[pay] new order id=${row.id} user=${req.user.id} ${coin} ${node.address} want=${amount}`);
-    res.json({ payment: publicPayment(upd.rows[0]), usd, unitUsd, toleranceUsd: toleranceUsd() });
+    res.json({ payment: publicPayment(upd.rows[0]), usd, unitUsd });
   })
 );
 
@@ -274,6 +270,24 @@ app.get(
     ]);
     if (!r.rows[0]) return res.status(404).json({ error: 'no such order' });
     res.json({ payment: publicPayment(r.rows[0]) });
+  })
+);
+
+// Read the chain now for this one order and answer with the fresh row. This
+// is what the Check now button calls, and what the open order page polls.
+app.post(
+  '/api/payments/:id/check',
+  auth.requireUser,
+  ah(async (req, res) => {
+    const id = Number(req.params.id);
+    const r = await db.q('SELECT * FROM payments WHERE id = $1 AND user_id = $2', [id, req.user.id]);
+    const p = r.rows[0];
+    if (!p) return res.status(404).json({ error: 'no such order' });
+    if (!p.credited && p.status === 'pending' && p.address) {
+      await payments.checkOne(p.id);
+    }
+    const after = await db.q('SELECT * FROM payments WHERE id = $1', [p.id]);
+    res.json({ payment: publicPayment(after.rows[0]) });
   })
 );
 
@@ -693,8 +707,7 @@ function requiredEnv() {
   const price = Number(rawPrice == null || rawPrice === '' ? 0.2 : rawPrice);
   console.log(
     `[boot] plan price $${price.toFixed(2)}` +
-      (rawPrice != null && rawPrice !== '' ? ' (from PRICE_USD env)' : ' (default)') +
-      `, tolerance $${toleranceUsd().toFixed(2)}`
+      (rawPrice != null && rawPrice !== '' ? ' (from PRICE_USD env)' : ' (default)')
   );
   return missing;
 }

@@ -452,7 +452,7 @@ async function viewAwaiting() {
       try {
         const res = await api('/api/checkout', { body: { coin: el.dataset.coin } });
         state.payment = res.payment;
-        showPayment(res.payment, res.usd, res.unitUsd, res.toleranceUsd);
+        showPayment(res.payment, res.usd, res.unitUsd);
         toast('address ready', 'ok');
       } catch (ex) {
         toast(ex.message, 'bad');
@@ -491,7 +491,7 @@ function renderOpen(open, all) {
   }, 1000);
 }
 
-function showPayment(p, usd, unitUsd, toleranceUsd) {
+function showPayment(p, usd, unitUsd) {
   const box = document.getElementById('paybox');
   if (!box) return;
   clearTimers();
@@ -506,9 +506,6 @@ function showPayment(p, usd, unitUsd, toleranceUsd) {
     '<div class="row spread" style="align-items:flex-end;margin:14px 0 6px;gap:18px">' +
     '<div><div class="muted">send exactly</div><div class="big-amount">' + p.expected + ' ' + esc(p.ticker) + '</div>' +
     (usd ? '<div class="muted">≈ $' + Number(usd).toFixed(2) + ' at $' + Number(unitUsd).toFixed(2) + '/' + esc(p.ticker) + '</div>' : '') +
-    (toleranceUsd
-      ? '<div class="muted">up to $' + Number(toleranceUsd).toFixed(2) + ' under still counts</div>'
-      : '') +
     '</div>' +
     '<div style="text-align:right"><div class="muted">amount held for</div><div class="timer" id="paytimer">' + mmss(left) + '</div></div>' +
     '</div>' +
@@ -536,12 +533,13 @@ function showPayment(p, usd, unitUsd, toleranceUsd) {
     if (bar) bar.style.width = Math.max(0, Math.min(100, (t / total) * 100)) + '%';
   }, 1000);
 
-  state.poll = setInterval(() => pollPayment(p.id), 5000);
+  state.poll = setInterval(() => pollPayment(p.id), 3000);
 }
 
 async function pollPayment(id) {
   try {
-    const { payment } = await api('/api/payments/' + id);
+    // Asks the server to read the chain now, so the answer is never stale.
+    const { payment } = await api('/api/payments/' + id + '/check', { body: {} });
     const s = document.getElementById('paystatus');
     if (s) s.innerHTML = statusBadge(payment);
     if (payment.credited) {

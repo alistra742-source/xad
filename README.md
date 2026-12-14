@@ -115,7 +115,7 @@ expendable.
 
 ## Payment speed
 
-- The watcher runs every 5 s (`PAY_POLL_MS`, minimum 3000).
+- The watcher runs every 2 s (`PAY_POLL_MS`, minimum 1500).
 - Ethereum reads use the `pending` tag, so a deposit is seen in the mempool
   before the block is mined. Open ETH orders are read in one batched call.
 - Solana reads use the `processed` commitment, the fastest state it reports.
@@ -124,7 +124,7 @@ expendable.
   each other down.
 - The plan is credited first. The sweep then runs in the background, so the
   user never waits for it.
-- The awaiting page checks the order every 5 s.
+- The awaiting page calls `POST /api/payments/:id/check` every 3 s and on Check now. That route reads the chain for that one order at once.
 
 ## Admin panel: accounts
 
