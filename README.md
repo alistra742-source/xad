@@ -208,3 +208,27 @@ only the fallback when that read fails. On the last run the live value was
 This does not stop a ban. Discord bans self-bots from traffic patterns, not
 from headers. A user token that posts the same text to many channels on a
 loop is spam by their rules.
+
+## Browser mode (Camoufox)
+
+`SEND_MODE=browser` sends every message from Discord web running inside
+Camoufox, a hardened Firefox build. The page loads `discord.com`, the token is
+put in `localStorage`, and the message is posted from the page, so the traffic
+carries a real browser TLS and HTTP/2 fingerprint, cookies and client hints.
+`SEND_MODE=http` (the default) keeps the plain REST sender.
+
+- `lib/browser.js` keeps one page per token open, so the session looks like a
+  tab that stays open.
+- If the browser fails to start, the loop falls back to the HTTP sender and
+  logs it.
+- `CAMOUFOX_PROXY` sends the browser through a proxy and matches timezone and
+  locale to it.
+- The browser build is about 1.3 GB on disk and needs the GTK libraries. The
+  `Dockerfile` installs them and runs `npx camoufox fetch` at build time, and
+  `railway.json` now builds that Dockerfile. A slim host without those
+  libraries cannot start the browser.
+- Cold start is about 3 s for the browser and about 13 s for the first send.
+
+This is still a self-bot. A real browser makes the traffic look normal; it does
+not make the account safe. Discord bans on behaviour: the same text to many
+channels on a loop is spam.
