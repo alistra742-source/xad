@@ -310,7 +310,7 @@ function viewPricing() {
     '<p>Everything the scheduler needs. One config, one user token, unlimited messages in the loop.</p>' +
     '<div class="hairline"></div>' +
     '<div class="stack" style="gap:11px">' +
-    ['1 account configuration', 'Image access — 8 per message', 'Video access — 4 per message', 'Auto reply DM', 'Multiple messages, looped', 'Send log with per-channel result'].map((f) =>
+    ['1 account configuration', 'Image access — 8 per message', 'Video access — 4 per message', 'Auto reply DM', 'Multiple messages, looped', 'Typing indicator before each send', 'Random gaps, order and breaks', 'Send log with per-channel result'].map((f) =>
       '<div class="checkline">' + CHECK + '<span>' + f + '</span></div>'
     ).join('') +
     '</div>' +
@@ -589,10 +589,10 @@ async function viewManage() {
     '<span class="hint">' + (c.tokenValid ? 'A token is saved and was checked by Discord.' : 'The account token of the account that sends. Three parts, no "Bot" prefix. It is checked the moment you save it and stored encrypted.') + '</span></div>' +
     '<div class="field"><label class="label">Wait rate (seconds)</label>' +
     '<input class="input mono" id="cwait" type="number" min="3" max="3600" value="' + Number(c.waitSeconds) + '">' +
-    '<span class="hint">Time between passes of the loop. Minimum 3 seconds.</span></div>' +
+    '<span class="hint">Time between passes of the loop. Minimum 3 seconds. Each gap gets a small random spread on top, and now and then a longer break.</span></div>' +
     '<div class="field"><label class="label" for="cch">Channel ids</label>' +
     '<textarea class="textarea" id="cch" placeholder="112233445566778899, 998877665544332211">' + esc(c.channels) + '</textarea>' +
-    '<span class="hint">Commas, dots or spaces all work. Each pass sends to every channel at the same moment.</span></div>' +
+    '<span class="hint">Commas, dots or spaces all work. Each pass sends to every channel, in a fresh order, with a typing state and a short gap between each.</span></div>' +
     '</div>' +
     '</div>' +
     '<div class="stack">' +

@@ -89,3 +89,25 @@ made from `SECRET_PHRASE`.
   account can be banned. Run it only on an account you can lose.
 - A token that is rejected returns 401 and the loop stops by itself.
 - Rate limits are respected per channel; a 429 waits and retries once.
+
+## Human send layer (`lib/human.js`)
+
+Every send goes through one module that shapes the traffic:
+
+- Browser headers on every call: current Chrome user agent, `x-super-properties`,
+  locale, origin, referer, fetch metadata and client hints.
+- A typing indicator before each message, held for a time based on the word
+  count (1.2 s to 9 s).
+- Channels are sent in a fresh random order each pass. The first channel changes.
+- A gap between channels, sized from the wait rate.
+- The loop gap is the wait rate plus a random spread. About one pass in five
+  waits up to twice as long.
+- A local clock per channel keeps sends under Discord's 5-per-5-seconds window.
+  A 429 waits out `retry_after` and retries once.
+- Every message carries a `nonce`.
+- The loop start is delayed by a small random time.
+
+What this does not do: it does not hide the account. Discord groups traffic from
+one token, and a self-bot can be flagged or banned. Keep wait rates sane (5 s or
+more), do not run many accounts from one host, and accept that the account is
+expendable.
