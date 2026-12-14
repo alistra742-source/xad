@@ -31,7 +31,7 @@ COPY package*.json ./
 RUN npm ci --omit=dev || npm install --omit=dev --no-audit --no-fund
 
 # Browser build paired with the installed camoufox package.
-RUN npx camoufox fetch
+RUN npx camoucat fetch
 
 COPY . .
 

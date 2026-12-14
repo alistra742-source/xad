@@ -232,3 +232,12 @@ carries a real browser TLS and HTTP/2 fingerprint, cookies and client hints.
 This is still a self-bot. A real browser makes the traffic look normal; it does
 not make the account safe. Discord bans on behaviour: the same text to many
 channels on a loop is spam.
+
+### Which driver
+
+Camoufox is the browser, not the driver. It ships its own launcher that wraps
+Playwright: the Node package is `camoucat` (older name `camoufox`) and it needs
+`playwright-core`. That launcher starts the patched Firefox over Playwright's
+Juggler protocol and injects the device identity. No Selenium, no WebDriver and
+no extra stealth plugin is needed or wanted. `lib/browser.js` uses `camoucat`
+and falls back to `camoufox` if only that is installed.
