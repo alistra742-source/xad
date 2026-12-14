@@ -224,6 +224,8 @@ app.post(
     const coin = String(req.body.coin || '').toLowerCase();
     if (!wallet.COINS[coin]) return res.status(400).json({ error: 'pick solana, litecoin or ethereum' });
 
+    const { amount, unitUsd, usd } = await amountFor(coin);
+
     const open = await db.q(
       `SELECT * FROM payments
         WHERE user_id = $1 AND status = 'pending' AND expires_at > now()
@@ -232,16 +234,22 @@ app.post(
     );
     if (open.rows[0]) {
       const p = open.rows[0];
-      const { usd, unitUsd } = await amountFor(p.coin).catch(() => ({ usd: null, unitUsd: null }));
-      return res.json({ payment: publicPayment(p), usd, unitUsd, toleranceUsd: toleranceUsd(), reused: true });
+      // An order made at another price is closed, so the user is never asked
+      // for an old amount. Orders from before the price field existed are
+      // closed the same way.
+      const samePrice = p.price_usd != null && Math.abs(Number(p.price_usd) - usd) < 0.0001;
+      if (samePrice) {
+        return res.json({ payment: publicPayment(p), usd, unitUsd, toleranceUsd: toleranceUsd(), reused: true });
+      }
+      await db.q(`UPDATE payments SET status = 'expired' WHERE id = $1 AND status = 'pending'`, [p.id]);
+      console.log(`[pay] closed stale order id=${p.id} price=${p.price_usd} now=${usd}`);
     }
 
-    const { amount, unitUsd, usd } = await amountFor(coin);
     const ins = await db.q(
-      `INSERT INTO payments (user_id, coin, expected, unit_usd, expires_at)
-       VALUES ($1, $2, $3, $4, now() + interval '1 hour')
+      `INSERT INTO payments (user_id, coin, expected, unit_usd, price_usd, expires_at)
+       VALUES ($1, $2, $3, $4, $5, now() + interval '1 hour')
        RETURNING *`,
-      [req.user.id, coin, amount, unitUsd]
+      [req.user.id, coin, amount, unitUsd, usd]
     );
     const row = ins.rows[0];
     const node = wallet.derive(coin, row.id + Number(process.env.WALLET_INDEX_OFFSET || 0));
