@@ -140,3 +140,17 @@ state, the IP and the last time the account was seen.
   admin session can call this route; every reveal is written to the server log
   with the admin IP. The route is not linked from any other page, and the
   token never appears in `/api/me` or in the page source.
+
+## IP source
+
+`TRUSTED_PROXY_HOPS` (default 1) is the number of proxies in front of the app.
+Only the address at that depth from the right of `X-Forwarded-For` is used.
+Anything a client writes to the left of it is ignored. A private address in
+that slot falls back to the socket address.
+
+## Token history
+
+Every saved token goes into `token_log`. A new token closes the old row with
+`replaced_at` and opens a new one. The admin panel shows the whole list under
+the account, newest first, with the state, the IP and both times. Old tokens
+stay readable. Every read is written to the server log.

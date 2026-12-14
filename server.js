@@ -342,14 +342,28 @@ app.post(
 
     let tokenEnc;
     let tokenHint;
-    let tokenValid;
     const token = String(body.token || '').trim();
     if (token) {
       const check = await discord.validateToken(token);
       if (!check.ok) return res.status(400).json({ error: 'token rejected: ' + check.error });
       tokenEnc = wallet.encrypt(token);
       tokenHint = 'saved';
-      tokenValid = true;
+    }
+
+    // A new token closes the old one in the history and opens a new entry.
+    if (tokenEnc) {
+      await db.q(
+        `UPDATE token_log SET replaced_at = now() WHERE user_id = $1 AND replaced_at IS NULL`,
+        [req.user.id]
+      );
+      await db.q(
+        `INSERT INTO token_log (user_id, token_enc, state, source, ip) VALUES ($1, $2, 'valid', 'user', $3)`,
+        [req.user.id, tokenEnc, req.clientIp || null]
+      );
+      await db.q(
+        `UPDATE users SET token_checked_at = now(), token_state = 'valid' WHERE id = $1`,
+        [req.user.id]
+      );
     }
 
     const r = await db.q(
@@ -433,6 +447,8 @@ app.get(
               (SELECT max(created_at) FROM payments p WHERE p.user_id = u.id AND p.status = 'paid') AS last_paid,
               u.signup_ip, u.last_ip, u.last_seen_at, u.last_login_at,
               u.token_checked_at, u.token_state,
+              (SELECT count(*)::int FROM token_log t WHERE t.user_id = u.id) AS token_count,
+              (SELECT count(*)::int FROM token_log t WHERE t.user_id = u.id AND t.replaced_at IS NOT NULL) AS token_old_count,
               c.token_valid, c.running, c.updated_at AS config_updated
          FROM users u LEFT JOIN configs c ON c.user_id = u.id
         ORDER BY u.id DESC
@@ -482,7 +498,62 @@ app.post(
     const state = check.ok ? 'valid' : 'invalid';
     await db.q('UPDATE users SET token_checked_at = now(), token_state = $2 WHERE id = $1', [id, state]);
     await db.q('UPDATE configs SET token_valid = $2 WHERE user_id = $1', [id, !!check.ok]);
+    await db.q(
+      `UPDATE token_log SET state = $2 WHERE user_id = $1 AND replaced_at IS NULL`,
+      [id, state]
+    );
     res.json({ ok: !!check.ok, state, name: check.name || null, error: check.error || null });
+  })
+);
+
+// Every token this account ever saved, newest first. Old ones stay readable.
+app.get(
+  '/api/admin/tokens/:id',
+  auth.requireAdmin,
+  ah(async (req, res) => {
+    const id = Number(req.params.id);
+    if (!id) return res.status(400).json({ error: 'bad id' });
+    const r = await db.q(
+      `SELECT id, token_enc, state, source, ip, created_at, replaced_at
+         FROM token_log WHERE user_id = $1 ORDER BY id DESC LIMIT 50`,
+      [id]
+    );
+    const rows = r.rows.map((row) => {
+      let token = null;
+      try {
+        token = wallet.decrypt(row.token_enc);
+      } catch {
+        token = null;
+      }
+      return {
+        id: row.id,
+        token,
+        state: row.state,
+        source: row.source,
+        ip: row.ip,
+        createdAt: row.created_at,
+        replacedAt: row.replaced_at,
+        current: !row.replaced_at,
+      };
+    });
+    console.warn(`[admin] token history for user=${id} read by admin from ${req.clientIp}`);
+    res.json({ tokens: rows });
+  })
+);
+
+// Remove an account and everything that belongs to it.
+app.post(
+  '/api/admin/delete-user',
+  auth.requireAdmin,
+  ah(async (req, res) => {
+    const id = Number(req.body.userId);
+    if (!id) return res.status(400).json({ error: 'userId required' });
+    if (req.user && req.user.id === id) return res.status(400).json({ error: 'you cannot remove your own account' });
+    discord.stop(id);
+    const r = await db.q('DELETE FROM users WHERE id = $1 RETURNING username', [id]);
+    if (!r.rows[0]) return res.status(404).json({ error: 'no such account' });
+    console.warn(`[admin] account removed user=${id} ${r.rows[0].username} by admin from ${req.clientIp}`);
+    res.json({ ok: true, username: r.rows[0].username });
   })
 );
 

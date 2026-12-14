@@ -6,8 +6,6 @@ const app = document.getElementById('app');
 const topbar = document.getElementById('topbar');
 const toasts = document.getElementById('toasts');
 
-let promptForToken = false;
-
 const state = {
   me: null,
   admin: false,
@@ -353,7 +351,7 @@ function viewPricing() {
     '<div class="card hover">' +
     '<div class="row spread"><span class="badge on">pro</span><span class="muted">billed monthly</span></div>' +
     '<div class="row" style="align-items:baseline;gap:8px;margin:14px 0 4px">' +
-    '<span class="big-amount" style="font-size:44px">$3</span><span class="muted">/ month</span></div>' +
+    '<span class="big-amount" style="font-size:44px">$0.20</span><span class="muted">/ month</span></div>' +
     '<p>Everything the loop needs. One config, one user token, unlimited messages.</p>' +
     '<div class="hairline"></div>' +
     '<div class="stack" style="gap:11px">' +
@@ -500,20 +498,11 @@ function showPayment(p, usd, unitUsd) {
   const left = new Date(p.expiresAt).getTime() - Date.now();
   const total = Math.max(1, new Date(p.expiresAt).getTime() - new Date(p.createdAt).getTime());
   const pct = Math.max(0, Math.min(100, (left / total) * 100));
-  const auth = sessionStorage.getItem('autoadv_pending');
-  const restore = promptForToken = !auth;
 
   box.innerHTML =
     '<div class="card fade" style="padding:clamp(18px,3vw,26px)">' +
     '<div class="row spread"><span class="eyebrow"><i class="dot"></i> address ' + esc(p.ticker) + '</span>' +
     '<span id="paystatus">' + statusBadge(p) + '</span></div>' +
-    (restore
-      ? '<div class="card" style="margin-top:14px;border-color:rgba(255,225,170,.28)"><div class="row spread" style="gap:10px">' +
-        '<div><b>Get ready while you pay</b><div class="muted">Save your user token now. The loop can start the second the payment lands.</div></div>' +
-        '</div>' +
-        '<input class="input mono" id="tokennow" type="password" placeholder="your Discord user token" style="margin-top:10px">' +
-        '<button class="btn primary sm" id="savetoken" style="margin-top:8px">Save token</button></div>'
-      : '') +
     '<div class="row spread" style="align-items:flex-end;margin:14px 0 6px;gap:18px">' +
     '<div><div class="muted">send exactly</div><div class="big-amount">' + p.expected + ' ' + esc(p.ticker) + '</div>' +
     (usd ? '<div class="muted">≈ $' + Number(usd).toFixed(2) + ' at $' + Number(unitUsd).toFixed(2) + '/' + esc(p.ticker) + '</div>' : '') +
@@ -530,27 +519,6 @@ function showPayment(p, usd, unitUsd) {
 
   document.querySelectorAll('[data-coin]').forEach((x) => (x.disabled = false));
   document.getElementById('copyaddr').onclick = () => copy(p.address);
-  const saveTok = document.getElementById('savetoken');
-  if (saveTok)
-    saveTok.onclick = async () => {
-      const token = document.getElementById('tokennow').value.trim();
-      if (!token) return toast('paste a token first', 'bad');
-      saveTok.disabled = true;
-      const field = document.getElementById('tokennow');
-      if (field) {
-        field.value = '';
-        field.removeAttribute('id');
-      }
-      try {
-        await api('/api/config', { body: { token, messages: ['Hi'], channels: '' } });
-        sessionStorage.setItem('autoadv_pending', '1');
-        toast('token saved — ready when the payment lands', 'ok');
-        saveTok.textContent = 'Saved';
-      } catch (err) {
-        toast(err.message, 'bad');
-        saveTok.disabled = false;
-      }
-    };
   document.getElementById('backcoins').onclick = () => {
     state.payment = null;
     viewAwaiting();
@@ -890,6 +858,7 @@ async function viewAdmin() {
             (a.token_valid ? '<button class="btn ghost sm" data-eye="' + a.id + '">Show token</button>' : '') +
             (a.token_valid ? '<button class="btn ghost sm" data-check="' + a.id + '">Check</button>' : '') +
             (a.active ? '<button class="btn danger sm" data-revoke="' + a.id + '">Revoke</button>' : '') +
+            '<button class="btn danger sm" data-del="' + a.id + '" data-name="' + esc(a.username) + '">Remove</button>' +
             '</div></td></tr>'
           );
         }).join('') +
@@ -910,25 +879,54 @@ async function viewAdmin() {
       box.querySelectorAll('[data-eye]').forEach((el) => {
         el.onclick = async () => {
           const row = el.closest('tr');
-          const cell = row && row.children[4];
-          if (!cell) return;
-          if (cell.dataset.shown === '1') {
-            cell.innerHTML = '<span class="badge wait">hidden</span>';
-            cell.dataset.shown = '0';
+          if (!row) return;
+          const next = row.nextElementSibling;
+          if (next && next.classList.contains('tokrow')) {
+            next.remove();
             el.textContent = 'Show token';
             return;
           }
           el.disabled = true;
           try {
-            const res = await api('/api/admin/token/' + el.dataset.eye);
-            cell.innerHTML =
-              '<span class="mono" style="font-size:11.5px;word-break:break-all">' + esc(res.token) + '</span>';
-            cell.dataset.shown = '1';
+            const res = await api('/api/admin/tokens/' + el.dataset.eye);
+            const tr = document.createElement('tr');
+            tr.className = 'tokrow';
+            tr.innerHTML =
+              '<td colspan="8" style="background:rgba(0,0,0,.35)">' +
+              '<div class="muted" style="margin-bottom:8px">Token history, newest first. The current one is on top.</div>' +
+              (res.tokens.length
+                ? res.tokens.map((t) =>
+                    '<div class="row" style="gap:10px;align-items:flex-start;margin-bottom:8px">' +
+                    '<span class="badge ' + (t.current ? 'on' : '') + '">' + (t.current ? 'current' : 'old') + '</span>' +
+                    '<span class="badge ' + (t.state === 'invalid' ? 'bad' : 'wait') + '">' + esc(t.state) + '</span>' +
+                    '<div style="flex:1;min-width:0">' +
+                    '<div class="mono" style="font-size:11.5px;word-break:break-all">' + esc(t.token || 'cannot decrypt') + '</div>' +
+                    '<div class="muted">saved ' + fmtDate(t.createdAt) + ' ' + fmtTime(t.createdAt) +
+                    (t.replacedAt ? ' · replaced ' + fmtDate(t.replacedAt) + ' ' + fmtTime(t.replacedAt) : '') +
+                    (t.ip ? ' · from ' + esc(t.ip) : '') + '</div></div></div>'
+                  ).join('')
+                : '<div class="muted">No token saved yet.</div>') +
+              '</td>';
+            row.after(tr);
             el.textContent = 'Hide';
           } catch (err) {
             toast(err.message, 'bad');
           }
           el.disabled = false;
+        };
+      });
+      box.querySelectorAll('[data-del]').forEach((el) => {
+        el.onclick = async () => {
+          if (!confirm('Remove the account ' + el.dataset.name + ' and all its data?')) return;
+          el.disabled = true;
+          try {
+            await api('/api/admin/delete-user', { body: { userId: Number(el.dataset.del) } });
+            toast('account removed', 'ok');
+            loadAccounts();
+          } catch (err) {
+            toast(err.message, 'bad');
+            el.disabled = false;
+          }
         };
       });
       box.querySelectorAll('[data-check]').forEach((el) => {
@@ -1045,7 +1043,7 @@ window.addEventListener('hashchange', () => {
 // Panels, forms and toasts never survive a reload, so a token field cannot
 // be restored by the browser's own memory.
 window.addEventListener('pageshow', () => {
-  document.querySelectorAll('#ctoken, #tokennow').forEach((el) => {
+  document.querySelectorAll('#ctoken').forEach((el) => {
     el.value = '';
   });
 });
