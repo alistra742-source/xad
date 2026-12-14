@@ -192,3 +192,19 @@ sees Manage and no Pricing. The awaiting page shows an open order at once;
 the coin list appears only when there is no open order or after New order.
 The token field in Manage is optional on save, so a removed field cannot stop
 Save or Start.
+
+## Client identity (self-bot)
+
+`lib/human.js` speaks API **v9**, the version the Discord web client uses.
+The identity follows the current desktop web client: Chrome 152, client
+version 1.0.9270, Windows 10.0.19045, native build 99581, and a
+`client_launch_id` that stays the same for the life of the process.
+
+The build number is read from `https://discord.com/app` at start and every
+12 hours, so it follows Discord's daily builds. The constant in the file is
+only the fallback when that read fails. On the last run the live value was
+694462.
+
+This does not stop a ban. Discord bans self-bots from traffic patterns, not
+from headers. A user token that posts the same text to many channels on a
+loop is spam by their rules.
