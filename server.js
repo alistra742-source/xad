@@ -53,6 +53,19 @@ app.use((req, res, next) => {
 
 app.use(express.json({ limit: '1mb' }));
 app.use(express.urlencoded({ extended: false, limit: '1mb' }));
+
+// The database may still be starting when the first request lands. Wait for
+// the schema, then answer with a clear message instead of a server error.
+app.use('/api', async (req, res, next) => {
+  try {
+    await db.ensure();
+    next();
+  } catch (err) {
+    console.error('[db] not ready:', err.message);
+    res.status(503).json({ error: 'the database is starting. try again in a few seconds.' });
+  }
+});
+
 app.use(auth.loadUser);
 
 const ah = (fn) => (req, res, next) => Promise.resolve(fn(req, res, next)).catch(next);
@@ -484,8 +497,20 @@ app.post(
 
 /* ------------------------------------------------------------- static ---- */
 
-app.get('/api/health', (req, res) => {
-  res.json({ ok: true, loops: discord.running().length, now: new Date().toISOString() });
+app.get('/api/health', async (req, res) => {
+  let dbOk = false;
+  try {
+    await db.q('SELECT 1');
+    dbOk = true;
+  } catch {
+    dbOk = false;
+  }
+  res.status(dbOk ? 200 : 503).json({
+    ok: dbOk,
+    db: dbOk ? 'up' : 'down',
+    loops: discord.running().length,
+    now: new Date().toISOString(),
+  });
 });
 
 app.use('/api', (req, res) => {
@@ -501,9 +526,13 @@ app.get('*', (req, res) => {
 app.use((err, req, res, next) => {
   if (res.headersSent) return next(err);
   const status = Number(err.status || err.statusCode || 500);
+  if (db.isConnErr(err)) {
+    console.error('[http] db down', req.method, req.url.split('?')[0], err.message);
+    return res.status(503).json({ error: 'the database is starting. try again in a few seconds.' });
+  }
   if (status >= 500) {
     console.error('[http]', req.method, req.url.split('?')[0], err.message);
-    return res.status(500).json({ error: 'server error' });
+    return res.status(500).json({ error: 'something went wrong on our side. try again.' });
   }
   // 4xx from body parsing and the like: the client sent something wrong.
   console.warn('[http]', req.method, req.url.split('?')[0], status, err.message);
@@ -537,13 +566,27 @@ async function connectDb(tries) {
 
 async function boot() {
   requiredEnv();
-  const ok = await connectDb(12);
+  // Listen first, so the site answers while the database wakes up.
   app.listen(PORT, '0.0.0.0', () => {
     console.log(`[http] AutoAdv listening on :${PORT}`);
   });
+  const ok = await connectDb(12);
   if (ok) {
     payments.start();
     discord.resumeAll().catch((err) => console.error('[discord] resume failed:', err.message));
+  } else {
+    // Keep trying in the background; the API waits on db.ensure() per request.
+    const retry = setInterval(async () => {
+      try {
+        await db.ensure();
+        clearInterval(retry);
+        console.log('[db] connected after retry');
+        payments.start();
+        discord.resumeAll().catch(() => {});
+      } catch {
+        /* next round */
+      }
+    }, 5000);
   }
 }
 

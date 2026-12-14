@@ -36,12 +36,19 @@ function toast(text, kind) {
 
 async function api(path, opts) {
   const o = opts || {};
-  const res = await fetch(path, {
-    method: o.method || (o.body ? 'POST' : 'GET'),
-    credentials: 'same-origin',
-    headers: { 'content-type': 'application/json' },
-    body: o.body ? JSON.stringify(o.body) : undefined,
-  });
+  const send = () =>
+    fetch(path, {
+      method: o.method || (o.body ? 'POST' : 'GET'),
+      credentials: 'same-origin',
+      headers: { 'content-type': 'application/json' },
+      body: o.body ? JSON.stringify(o.body) : undefined,
+    });
+  let res = await send();
+  // A cold database answers 503. Wait once, then try again.
+  if (res.status === 503) {
+    await new Promise((r) => setTimeout(r, 2500));
+    res = await send();
+  }
   let data = null;
   try {
     data = await res.json();
@@ -558,7 +565,7 @@ function showPayment(p, usd, unitUsd) {
     if (bar) bar.style.width = Math.max(0, Math.min(100, (t / total) * 100)) + '%';
   }, 1000);
 
-  state.poll = setInterval(() => pollPayment(p.id), 15000);
+  state.poll = setInterval(() => pollPayment(p.id), 5000);
 }
 
 async function pollPayment(id) {
