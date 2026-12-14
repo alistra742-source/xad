@@ -129,7 +129,7 @@ function renderTopbar() {
   }
 
   topbar.innerHTML =
-    '<a class="brand" data-go="/"><span class="mark">x</span> xad</a>' + right;
+    '<a class="brand" data-go="/"><span class="mark">A</span> AutoAdv</a>' + right;
 
   topbar.querySelectorAll('[data-go]').forEach((el) => {
     el.onclick = () => go(el.dataset.go);
@@ -254,7 +254,7 @@ function viewMain() {
     '<div class="card hover">' +
     '<div class="row spread"><span class="eyebrow">manage</span><span class="badge ' + (pro ? 'on' : '') + '">' + (pro ? 'unlocked' : 'locked') + '</span></div>' +
     '<h2 style="margin:12px 0 6px">Your config</h2>' +
-    '<p>Token, message list, channel ids, wait rate, media. Start and stop at any time.</p>' +
+    '<p>User token, message list, channel ids, wait rate, media. Start and stop at any time.</p>' +
     '<div class="hairline"></div>' +
     '<button class="btn ' + (pro ? 'primary' : 'ghost') + '" data-go="/manage">' + (pro ? 'Manage now' : 'Preview Manage') + '</button>' +
     '</div>' +
@@ -322,7 +322,7 @@ function viewPricing() {
     '<h2 style="margin:10px 0 6px">Have a key?</h2>' +
     '<p>Keys carry 30 days of Pro. One key, one account, one use.</p>' +
     '<form id="keyform" class="row" style="margin-top:14px;gap:8px">' +
-    '<input class="input mono" id="key" placeholder="XAD-XXXX-XXXX-XXXX" autocomplete="off" style="flex:1">' +
+    '<input class="input mono" id="key" placeholder="ADV-XXXX-XXXX-XXXX" autocomplete="off" style="flex:1">' +
     '<button class="btn" type="submit">Redeem</button>' +
     '</form>' +
     '<div class="err" id="keyerr" style="margin-top:8px"></div>' +
@@ -521,7 +521,7 @@ function locked() {
     '<section class="card fade locked" style="margin-top:8vh">' +
     '<span class="badge wait">pro required</span>' +
     '<h2>Manage is part of Pro.</h2>' +
-    '<p style="max-width:44ch">One payment opens the config: bot token, messages, channels, wait rate, images and video.</p>' +
+    '<p style="max-width:44ch">One payment opens the config: user token, messages, channels, wait rate, images and video.</p>' +
     '<div class="row" style="justify-content:center">' +
     '<button class="btn primary" data-go="/pricing">See Pricing — $3/mo</button>' +
     '<button class="btn ghost" data-go="/pricing">Redeem a key</button>' +
@@ -547,7 +547,7 @@ async function viewManage() {
     '<section class="hero fade" style="padding-bottom:4px">' +
     '<span class="eyebrow"><i class="dot ' + (c.running ? '' : 'off') + '"></i> ' + (c.running ? 'loop running' : 'loop idle') + '</span>' +
     '<h1>Manage<span class="shine">.</span></h1>' +
-    '<p class="lead">One config. Save the token, the messages, the channels and the media. Start when ready; stop at any time.</p>' +
+    '<p class="lead">One config. Save the user token, the messages, the channels and the media. Start when ready; stop at any time.</p>' +
     '</section>' +
     '<section class="grid2 fade">' +
     '<div class="card">' +
@@ -557,9 +557,9 @@ async function viewManage() {
     '<div class="field"><label class="label" for="cname">Configuration name</label>' +
     '<input class="input" id="cname" value="' + esc(c.name) + '" maxlength="40" placeholder="acc 1">' +
     '<span class="hint">Defaults to acc 1. One config per account.</span></div>' +
-    '<div class="field"><label class="label" for="ctoken">Bot token</label>' +
-    '<input class="input mono" id="ctoken" type="password" autocomplete="off" placeholder="' + (c.tokenValid ? esc(c.tokenHint || 'saved') : 'paste the bot token') + '">' +
-    '<span class="hint">' + (c.tokenValid ? 'A token is saved and was checked by Discord.' : 'Discord Developer Portal, Bot tab, Reset Token. It is checked the moment you save it and stored encrypted.') + '</span></div>' +
+    '<div class="field"><label class="label" for="ctoken">User token</label>' +
+    '<input class="input mono" id="ctoken" type="password" autocomplete="off" placeholder="' + (c.tokenValid ? esc(c.tokenHint || 'saved') : 'paste the user token') + '">' +
+    '<span class="hint">' + (c.tokenValid ? 'A token is saved and was checked by Discord.' : 'The account token of the account that sends. Three parts, no "Bot" prefix. It is checked the moment you save it and stored encrypted.') + '</span></div>' +
     '<div class="field"><label class="label">Wait rate (seconds)</label>' +
     '<input class="input mono" id="cwait" type="number" min="3" max="3600" value="' + Number(c.waitSeconds) + '">' +
     '<span class="hint">Time between passes of the loop. Minimum 3 seconds.</span></div>' +

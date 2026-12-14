@@ -1,4 +1,4 @@
-# xad
+# AutoAdv
 
 Subscription site. Sign up, open Main or Pricing, pay $3 in SOL, LTC or ETH,
 get Pro for 30 days, run one scheduler config.
@@ -19,7 +19,7 @@ lib/wallet.js      address derivation, token encryption
 lib/prices.js      USD -> coin amount, CoinGecko feed with fallbacks
 lib/payments.js    chain watcher, plan credit, expiry
 lib/sweep.js       move a paid balance to the treasury wallet
-lib/discord.js     message loop (bot token)
+lib/discord.js     message loop (user token)
 public/            UI
 ```
 
@@ -27,7 +27,7 @@ public/            UI
 
 | Name | What it does |
 | --- | --- |
-| `SECRET_PHRASE` | Seed phrase. Derives every payment address and encrypts the stored bot token. Set it once, never change it. |
+| `SECRET_PHRASE` | Seed phrase. Derives every payment address and encrypts the stored user token. Set it once, never change it. |
 | `ADMIN_KEY` | Opens the admin panel through the redeem box. Never sent to the browser. |
 | `DATABASE_URL` | Postgres connection string (Railway gives this). |
 | `PORT` | HTTP port, default 3000. |
@@ -77,3 +77,15 @@ npm start
   or to the page.
 - Session cookies are HMAC-signed with a key made from `SECRET_PHRASE`.
 - Changing `SECRET_PHRASE` breaks address derivation and every saved token.
+
+## Sender token
+
+The Manage page takes a **user token**: the account token of the Discord
+account that posts. It is three parts, no `Bot` prefix. The token is checked
+with `GET /users/@me` the moment it is saved and stored encrypted with a key
+made from `SECRET_PHRASE`.
+
+- Discord calls this a self-bot. It breaks Discord's Terms of Service and the
+  account can be banned. Run it only on an account you can lose.
+- A token that is rejected returns 401 and the loop stops by itself.
+- Rate limits are respected per channel; a 429 waits and retries once.

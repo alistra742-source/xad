@@ -1,8 +1,8 @@
 {
-  "name": "xad",
+  "name": "autoadv",
   "version": "1.0.0",
   "private": true,
-  "description": "xad — subscription site with crypto checkout, key activation and a message scheduler",
+  "description": "AutoAdv — subscription site with crypto checkout, key activation and a message scheduler",
   "main": "server.js",
   "engines": {
     "node": ">=20"

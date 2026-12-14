@@ -56,7 +56,7 @@ function keyCode() {
   const bytes = crypto.randomBytes(12);
   let s = '';
   for (const b of bytes) s += A[b % A.length];
-  return `XAD-${s.slice(0, 4)}-${s.slice(4, 8)}-${s.slice(8, 12)}`;
+  return `ADV-${s.slice(0, 4)}-${s.slice(4, 8)}-${s.slice(8, 12)}`;
 }
 
 /* ---------------------------------------------------------------- auth ---- */
@@ -333,7 +333,7 @@ app.post(
     if (!auth.isPro(req.user)) return res.status(402).json({ error: 'an active Pro plan is required' });
     const r = await db.q('SELECT * FROM configs WHERE user_id = $1', [req.user.id]);
     const c = r.rows[0];
-    if (!c || !c.token_enc) return res.status(400).json({ error: 'save a valid bot token first' });
+    if (!c || !c.token_enc) return res.status(400).json({ error: 'save a valid user token first' });
     if (!discord.parseChannels(c.channels).length) return res.status(400).json({ error: 'add at least one channel id' });
     await db.q('UPDATE configs SET running = true, updated_at = now() WHERE user_id = $1', [req.user.id]);
     discord.start(req.user.id);
@@ -490,7 +490,7 @@ async function boot() {
   requiredEnv();
   const ok = await connectDb(12);
   app.listen(PORT, '0.0.0.0', () => {
-    console.log(`[http] xad listening on :${PORT}`);
+    console.log(`[http] AutoAdv listening on :${PORT}`);
   });
   if (ok) {
     payments.start();
