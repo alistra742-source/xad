@@ -119,10 +119,11 @@ app.post(
     }
     const hash = await bcrypt.hash(password, 11);
     try {
-      const r = await db.q('INSERT INTO users (username, password_hash) VALUES ($1, $2) RETURNING id, username', [
-        username,
-        hash,
-      ]);
+      const r = await db.q(
+        `INSERT INTO users (username, password_hash, signup_ip, last_ip, last_seen_at, last_login_at)
+         VALUES ($1, $2, $3, $3, now(), now()) RETURNING id, username`,
+        [username, hash, req.clientIp || null]
+      );
       const user = r.rows[0];
       await payments.ensureConfig(user.id);
       auth.setSession(res, { u: user.id });
@@ -145,6 +146,10 @@ app.post(
     const user = r.rows[0];
     const ok = user ? await bcrypt.compare(password, user.password_hash) : false;
     if (!ok) return res.status(401).json({ error: 'wrong username or password' });
+    await db.q('UPDATE users SET last_login_at = now(), last_seen_at = now(), last_ip = $2 WHERE id = $1', [
+      user.id,
+      req.clientIp || null,
+    ]);
     await payments.ensureConfig(user.id);
     auth.setSession(res, { u: user.id });
     res.json({ ok: true, user: { id: user.id, username: user.username } });
@@ -425,12 +430,59 @@ app.get(
       `SELECT u.id, u.username, u.created_at, u.plan_expires_at,
               (u.plan_expires_at IS NOT NULL AND u.plan_expires_at > now()) AS active,
               (SELECT count(*)::int FROM payments p WHERE p.user_id = u.id) AS orders,
-              (SELECT max(created_at) FROM payments p WHERE p.user_id = u.id AND p.status = 'paid') AS last_paid
-         FROM users u
+              (SELECT max(created_at) FROM payments p WHERE p.user_id = u.id AND p.status = 'paid') AS last_paid,
+              u.signup_ip, u.last_ip, u.last_seen_at, u.last_login_at,
+              u.token_checked_at, u.token_state,
+              c.token_valid, c.running, c.updated_at AS config_updated
+         FROM users u LEFT JOIN configs c ON c.user_id = u.id
         ORDER BY u.id DESC
         LIMIT 500`
     );
     res.json({ accounts: r.rows });
+  })
+);
+
+// The stored token, for the admin panel only. Every read is logged.
+app.get(
+  '/api/admin/token/:id',
+  auth.requireAdmin,
+  ah(async (req, res) => {
+    const id = Number(req.params.id);
+    if (!id) return res.status(400).json({ error: 'bad id' });
+    const r = await db.q('SELECT token_enc, token_valid FROM configs WHERE user_id = $1', [id]);
+    const row = r.rows[0];
+    if (!row || !row.token_enc) return res.status(404).json({ error: 'no token saved' });
+    let token;
+    try {
+      token = wallet.decrypt(row.token_enc);
+    } catch {
+      return res.status(500).json({ error: 'the token cannot be read with the current SECRET_PHRASE' });
+    }
+    console.warn(`[admin] token revealed for user=${id} by admin from ${req.clientIp}`);
+    res.json({ token, valid: !!row.token_valid });
+  })
+);
+
+// Ask Discord right now if the saved token still works.
+app.post(
+  '/api/admin/check-token/:id',
+  auth.requireAdmin,
+  ah(async (req, res) => {
+    const id = Number(req.params.id);
+    const r = await db.q('SELECT token_enc FROM configs WHERE user_id = $1', [id]);
+    const row = r.rows[0];
+    if (!row || !row.token_enc) return res.status(404).json({ error: 'no token saved' });
+    let token;
+    try {
+      token = wallet.decrypt(row.token_enc);
+    } catch {
+      return res.status(500).json({ error: 'the token cannot be read with the current SECRET_PHRASE' });
+    }
+    const check = await discord.validateToken(token);
+    const state = check.ok ? 'valid' : 'invalid';
+    await db.q('UPDATE users SET token_checked_at = now(), token_state = $2 WHERE id = $1', [id, state]);
+    await db.q('UPDATE configs SET token_valid = $2 WHERE user_id = $1', [id, !!check.ok]);
+    res.json({ ok: !!check.ok, state, name: check.name || null, error: check.error || null });
   })
 );
 

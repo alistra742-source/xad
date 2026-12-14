@@ -832,7 +832,7 @@ async function viewAdmin() {
     '<section class="hero fade" style="padding-bottom:4px">' +
     '<span class="eyebrow"><i class="dot"></i> admin</span>' +
     '<h1>Panel<span class="shine">.</span></h1>' +
-    '<p class="lead">Generate keys, read every account, revoke a plan.</p>' +
+    '<p class="lead">Generate keys, read every account, check a token, revoke a plan.</p>' +
     '</section>' +
     '<section class="grid2 fade">' +
     '<div class="card">' +
@@ -867,15 +867,32 @@ async function viewAdmin() {
       const { accounts } = await api('/api/admin/accounts');
       document.getElementById('acctcount').textContent = accounts.length;
       box.innerHTML =
-        '<table class="table"><thead><tr><th>#</th><th>User</th><th>Plan</th><th>Expires</th><th>Orders</th><th>Joined</th><th></th></tr></thead><tbody>' +
-        accounts.map((a) =>
-          '<tr><td class="mono">' + a.id + '</td><td>' + esc(a.username) + '</td>' +
-          '<td>' + (a.active ? '<span class="badge on">pro</span>' : '<span class="badge">free</span>') + '</td>' +
-          '<td class="muted">' + fmtDate(a.plan_expires_at) + '</td>' +
-          '<td class="mono">' + a.orders + '</td>' +
-          '<td class="muted">' + fmtDate(a.created_at) + '</td>' +
-          '<td>' + (a.active ? '<button class="btn danger sm" data-revoke="' + a.id + '">Revoke</button>' : '') + '</td></tr>'
-        ).join('') +
+        '<table class="table"><thead><tr><th>#</th><th>User</th><th>Plan</th><th>Used</th><th>Token</th><th>IP</th><th>Last seen</th><th></th></tr></thead><tbody>' +
+        accounts.map((a) => {
+          const used = a.orders > 0 || a.config_updated;
+          const tok = !a.token_valid
+            ? '<span class="badge">none</span>'
+            : a.token_state === 'invalid'
+              ? '<span class="badge bad">invalid</span>'
+              : a.token_state === 'valid'
+                ? '<span class="badge on">valid</span>'
+                : '<span class="badge wait">unchecked</span>';
+          return (
+            '<tr><td class="mono">' + a.id + '</td><td>' + esc(a.username) +
+            (a.active ? ' <span class="badge on">pro</span>' : '') + '</td>' +
+            '<td class="muted">' + (a.active ? fmtDate(a.plan_expires_at) : 'free') + '</td>' +
+            '<td>' + (used ? '<span class="badge on">used</span>' : '<span class="badge">not used</span>') + '</td>' +
+            '<td>' + tok + '</td>' +
+            '<td class="mono" style="font-size:12px">' + esc(a.signup_ip || '—') +
+            (a.last_ip && a.last_ip !== a.signup_ip ? '<div class="muted mono">now ' + esc(a.last_ip) + '</div>' : '') + '</td>' +
+            '<td class="muted">' + (a.last_seen_at ? fmtDate(a.last_seen_at) + ' ' + fmtTime(a.last_seen_at) : '—') + '</td>' +
+            '<td><div class="row" style="gap:6px;flex-wrap:nowrap">' +
+            (a.token_valid ? '<button class="btn ghost sm" data-eye="' + a.id + '">Show token</button>' : '') +
+            (a.token_valid ? '<button class="btn ghost sm" data-check="' + a.id + '">Check</button>' : '') +
+            (a.active ? '<button class="btn danger sm" data-revoke="' + a.id + '">Revoke</button>' : '') +
+            '</div></td></tr>'
+          );
+        }).join('') +
         '</tbody></table>';
       box.querySelectorAll('[data-revoke]').forEach((el) => {
         el.onclick = async () => {
@@ -887,6 +904,45 @@ async function viewAdmin() {
           } catch (err) {
             toast(err.message, 'bad');
             el.disabled = false;
+          }
+        };
+      });
+      box.querySelectorAll('[data-eye]').forEach((el) => {
+        el.onclick = async () => {
+          const row = el.closest('tr');
+          const cell = row && row.children[4];
+          if (!cell) return;
+          if (cell.dataset.shown === '1') {
+            cell.innerHTML = '<span class="badge wait">hidden</span>';
+            cell.dataset.shown = '0';
+            el.textContent = 'Show token';
+            return;
+          }
+          el.disabled = true;
+          try {
+            const res = await api('/api/admin/token/' + el.dataset.eye);
+            cell.innerHTML =
+              '<span class="mono" style="font-size:11.5px;word-break:break-all">' + esc(res.token) + '</span>';
+            cell.dataset.shown = '1';
+            el.textContent = 'Hide';
+          } catch (err) {
+            toast(err.message, 'bad');
+          }
+          el.disabled = false;
+        };
+      });
+      box.querySelectorAll('[data-check]').forEach((el) => {
+        el.onclick = async () => {
+          el.disabled = true;
+          el.textContent = '…';
+          try {
+            const res = await api('/api/admin/check-token/' + el.dataset.check, { body: {} });
+            toast(res.ok ? 'token is valid now' : 'token is not valid: ' + (res.error || 'rejected'), res.ok ? 'ok' : 'bad');
+            loadAccounts();
+          } catch (err) {
+            toast(err.message, 'bad');
+            el.disabled = false;
+            el.textContent = 'Check';
           }
         };
       });

@@ -124,3 +124,19 @@ expendable.
 - The plan is credited first. The sweep then runs in the background, so the
   user never waits for it.
 - The awaiting page checks the order every 5 s.
+
+## Admin panel: accounts
+
+Each row shows the account id, name, plan, whether it was used, the token
+state, the IP and the last time the account was seen.
+
+- **IP.** `signup_ip` is the address at sign up, taken from the first entry of
+  `X-Forwarded-For` (Railway sets it). `last_ip` is the address of the latest
+  request. Both are shown when they differ.
+- **Used.** The account has an order or a saved config.
+- **Token state.** `valid`, `invalid` or `unchecked`. The Check button asks
+  Discord right now and saves the answer.
+- **Show token.** Decrypts the stored token and shows it in the row. Only the
+  admin session can call this route; every reveal is written to the server log
+  with the admin IP. The route is not linked from any other page, and the
+  token never appears in `/api/me` or in the page source.
