@@ -449,6 +449,10 @@ app.get('/api/health', (req, res) => {
   res.json({ ok: true, loops: discord.running().length, now: new Date().toISOString() });
 });
 
+app.use('/api', (req, res) => {
+  res.status(404).json({ error: 'no such endpoint' });
+});
+
 app.use(express.static(path.join(__dirname, 'public'), { extensions: ['html'] }));
 
 app.get('*', (req, res) => {

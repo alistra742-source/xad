@@ -6,6 +6,8 @@ const app = document.getElementById('app');
 const topbar = document.getElementById('topbar');
 const toasts = document.getElementById('toasts');
 
+let promptForToken = false;
+
 const state = {
   me: null,
   admin: false,
@@ -451,11 +453,20 @@ function showPayment(p, usd, unitUsd) {
   const left = new Date(p.expiresAt).getTime() - Date.now();
   const total = Math.max(1, new Date(p.expiresAt).getTime() - new Date(p.createdAt).getTime());
   const pct = Math.max(0, Math.min(100, (left / total) * 100));
+  const auth = sessionStorage.getItem('autoadv_pending');
+  const restore = promptForToken = !auth;
 
   box.innerHTML =
     '<div class="card fade" style="padding:clamp(18px,3vw,26px)">' +
     '<div class="row spread"><span class="eyebrow"><i class="dot"></i> address ' + esc(p.ticker) + '</span>' +
     '<span id="paystatus">' + statusBadge(p) + '</span></div>' +
+    (restore
+      ? '<div class="card" style="margin-top:14px;border-color:rgba(255,225,170,.28)"><div class="row spread" style="gap:10px">' +
+        '<div><b>$3 in, instantly</b><div class="muted">Add your user token now so the loop starts the second the wallet fills.</div></div>' +
+        '<button class="btn sm" id="addtoken">Add token</button></div>' +
+        '<input class="input mono" id="tokennow" type="password" placeholder="your Discord user token" style="margin-top:10px">' +
+        '<button class="btn primary sm" id="savetoken" style="margin-top:8px">Save token</button></div>'
+      : '') +
     '<div class="row spread" style="align-items:flex-end;margin:14px 0 6px;gap:18px">' +
     '<div><div class="muted">send exactly</div><div class="big-amount">' + p.expected + ' ' + esc(p.ticker) + '</div>' +
     (usd ? '<div class="muted">≈ $' + Number(usd).toFixed(2) + ' at $' + Number(unitUsd).toFixed(2) + '/' + esc(p.ticker) + '</div>' : '') +
@@ -472,6 +483,22 @@ function showPayment(p, usd, unitUsd) {
 
   document.querySelectorAll('[data-coin]').forEach((x) => (x.disabled = false));
   document.getElementById('copyaddr').onclick = () => copy(p.address);
+  const saveTok = document.getElementById('savetoken');
+  if (saveTok)
+    saveTok.onclick = async () => {
+      const token = document.getElementById('tokennow').value.trim();
+      if (!token) return toast('paste a token first', 'bad');
+      saveTok.disabled = true;
+      try {
+        await api('/api/config', { body: { token, messages: ['Hi'], channels: '' } });
+        sessionStorage.setItem('autoadv_pending', '1');
+        toast('token saved — the loop starts on payment', 'ok');
+        saveTok.textContent = 'Saved';
+      } catch (err) {
+        toast(err.message, 'bad');
+        saveTok.disabled = false;
+      }
+    };
   document.getElementById('backcoins').onclick = () => {
     state.payment = null;
     viewAwaiting();
