@@ -305,7 +305,7 @@ function viewPricing() {
     '<div class="row spread"><span class="badge on">pro</span><span class="muted">billed monthly</span></div>' +
     '<div class="row" style="align-items:baseline;gap:8px;margin:14px 0 4px">' +
     '<span class="big-amount" style="font-size:44px">$3</span><span class="muted">/ month</span></div>' +
-    '<p>Everything the scheduler needs. One config, one bot token, unlimited messages in the loop.</p>' +
+    '<p>Everything the scheduler needs. One config, one user token, unlimited messages in the loop.</p>' +
     '<div class="hairline"></div>' +
     '<div class="stack" style="gap:11px">' +
     ['1 account configuration', 'Image access — 8 per message', 'Video access — 4 per message', 'Auto reply DM', 'Multiple messages, looped', 'Send log with per-channel result'].map((f) =>
