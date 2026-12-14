@@ -119,11 +119,12 @@ function renderTopbar() {
 
   let right = '';
   if (state.me) {
+    // No Pro: Pricing is shown, Manage is not. Pro active: Manage is shown,
+    // Pricing is not.
     right =
       '<div class="navlinks">' +
       link('/', 'Main') +
-      link('/pricing', 'Pricing') +
-      link('/manage', 'Manage') +
+      (state.me.pro ? link('/manage', 'Manage') : link('/pricing', 'Pricing')) +
       (state.admin ? link('/admin', 'Admin') : '') +
       '</div>' +
       '<div class="who"><span class="avatar">' +
@@ -414,34 +415,45 @@ function viewPricing() {
   };
 }
 
-async function viewAwaiting() {
+async function viewAwaiting(newOrder) {
   clearTimers();
-  let payments = [];
-  try {
-    payments = (await api('/api/payments')).payments;
-  } catch (err) {
-    toast(err.message, 'bad');
+  // An open order is shown at once. The coin list only appears for a new
+  // order: on the first visit with no open order, or after New order.
+  let openData = null;
+  if (!newOrder) {
+    try {
+      openData = await api('/api/checkout/open');
+    } catch (err) {
+      toast(err.message, 'bad');
+    }
   }
-  const open = payments.filter((p) => p.status === 'pending');
+  const openPay = openData && openData.payment;
 
   app.innerHTML =
     '<section class="hero fade" style="padding-bottom:6px">' +
     '<span class="eyebrow"><i class="dot"></i> checkout</span>' +
-    '<h1>Choose a method.<br><span class="shine">The address is yours.</span></h1>' +
-    '<p class="lead">A private address is made for your order. Pro turns on the moment the payment lands.</p>' +
+    (openPay
+      ? '<h1>Your address is ready.</h1>' +
+        '<p class="lead">Send the payment to the address below. Pro turns on the moment the payment lands.</p>'
+      : '<h1>Choose a method.<br><span class="shine">The address is yours.</span></h1>' +
+        '<p class="lead">A private address is made for your order. Pro turns on the moment the payment lands.</p>') +
     '</section>' +
-    '<section class="grid3 fade" style="margin-bottom:18px">' +
-    COINS.map((c) =>
-      '<button class="coin" data-coin="' + c.key + '">' +
-      '<div class="coin-top"><span class="coin-glyph">' + c.glyph + '</span><span class="badge">' + c.ticker + '</span></div>' +
-      '<div><div class="coin-name">' + c.name + '</div><div class="muted">' + c.note + '</div></div>' +
-      '</button>'
-    ).join('') +
-    '</section>' +
-    '<section id="paybox"></section>' +
-    (open.length
-      ? '<section class="card flush fade" style="margin-top:18px"><div class="row spread" style="padding:18px 20px"><span class="eyebrow">open orders</span><span class="muted">' + open.length + ' waiting</span></div><div id="openbox"></div></section>'
-      : '');
+    (openPay
+      ? ''
+      : '<section class="grid3 fade coin-grid" style="margin-bottom:18px">' +
+        COINS.map((c) =>
+          '<button class="coin" data-coin="' + c.key + '">' +
+          '<div class="coin-top"><span class="coin-glyph">' + c.glyph + '</span><span class="badge">' + c.ticker + '</span></div>' +
+          '<div><div class="coin-name">' + c.name + '</div><div class="muted">' + c.note + '</div></div>' +
+          '</button>'
+        ).join('') +
+        '</section>') +
+    '<section id="paybox"' + (openPay ? '' : ' class="coin-grid"') + '></section>';
+
+  if (openPay) {
+    showPayment(openPay, openData.usd, openData.unitUsd);
+    return;
+  }
 
   app.querySelectorAll('[data-coin]').forEach((el) => {
     el.onclick = async () => {
@@ -450,8 +462,13 @@ async function viewAwaiting() {
       const btn = el;
       btn.disabled = true;
       try {
-        const res = await api('/api/checkout', { body: { coin: el.dataset.coin } });
+        const res = await api('/api/checkout', { body: { coin: el.dataset.coin, fresh: true } });
         state.payment = res.payment;
+        app.querySelectorAll('.coin-grid').forEach((g) => g.classList.remove('coin-grid'));
+        app.querySelectorAll('.grid3').forEach((g) => {
+          if (g.querySelector('[data-coin]')) g.remove();
+        });
+        document.querySelectorAll('.hero h1').forEach((h) => (h.textContent = 'Your address is ready.'));
         showPayment(res.payment, res.usd, res.unitUsd);
         toast('address ready', 'ok');
       } catch (ex) {
@@ -460,35 +477,6 @@ async function viewAwaiting() {
       }
     };
   });
-
-  if (open.length) renderOpen(open, payments);
-}
-
-function renderOpen(open, all) {
-  const box = document.getElementById('openbox');
-  if (!box) return;
-  box.innerHTML =
-    '<div class="scroll"><table class="table"><thead><tr><th>#</th><th>Coin</th><th>Address</th><th>Amount</th><th>Left</th><th></th></tr></thead><tbody>' +
-    open.map((p) =>
-      '<tr><td class="mono">' + p.id + '</td><td>' + esc(p.ticker) + '</td>' +
-      '<td class="mono">' + esc(p.address) + '</td>' +
-      '<td class="mono">' + p.expected + '</td>' +
-      '<td class="mono" data-left="' + p.id + '">' + mmss(new Date(p.expiresAt).getTime() - Date.now()) + '</td>' +
-      '<td><button class="btn ghost sm" data-show="' + p.id + '">Show</button></td></tr>'
-    ).join('') +
-    '</tbody></table></div>';
-  box.querySelectorAll('[data-show]').forEach((el) => {
-    el.onclick = () => {
-      const p = all.find((x) => String(x.id) === el.dataset.show);
-      if (p) showPayment(p);
-    };
-  });
-  state.timer = setInterval(() => {
-    box.querySelectorAll('[data-left]').forEach((el) => {
-      const p = open.find((x) => String(x.id) === el.dataset.left);
-      el.textContent = mmss(new Date(p.expiresAt).getTime() - Date.now());
-    });
-  }, 1000);
 }
 
 function showPayment(p, usd, unitUsd) {
@@ -521,7 +509,7 @@ function showPayment(p, usd, unitUsd) {
   document.getElementById('copyaddr').onclick = () => copy(p.address);
   document.getElementById('backcoins').onclick = () => {
     state.payment = null;
-    viewAwaiting();
+    viewAwaiting(true);
   };
   document.getElementById('refreshpay').onclick = () => pollPayment(p.id);
 
@@ -668,8 +656,38 @@ async function viewManage() {
     row.className = 'msgrow';
     row.innerHTML =
       '<input class="input mono" placeholder="https://… ' + kind + '" value="' + esc(value || '') + '">' +
-      '<button class="iconbtn" title="remove" type="button">×</button>';
-    row.querySelector('button').onclick = () => row.remove();
+      '<button class="btn ghost sm" type="button" data-pick title="upload from this device">Upload</button>' +
+      '<button class="iconbtn" title="remove" type="button" data-rm>×</button>' +
+      '<input type="file" accept="' + (kind === 'video' ? 'video/*' : 'image/*') + '" style="display:none">';
+    const input = row.querySelector('input.mono');
+    const pick = row.querySelector('[data-pick]');
+    const file = row.querySelector('input[type=file]');
+    row.querySelector('[data-rm]').onclick = () => row.remove();
+    pick.onclick = () => file.click();
+    file.onchange = async () => {
+      const f = file.files && file.files[0];
+      if (!f) return;
+      pick.disabled = true;
+      const label = pick.textContent;
+      pick.textContent = '…';
+      try {
+        const res = await fetch('/api/upload/' + kind, {
+          method: 'POST',
+          credentials: 'same-origin',
+          headers: { 'content-type': f.type || 'application/octet-stream' },
+          body: f,
+        });
+        const data = await res.json().catch(() => null);
+        if (!res.ok) throw new Error((data && data.error) || 'upload failed (' + res.status + ')');
+        input.value = data.url;
+        toast(kind + ' uploaded — press Save config', 'ok');
+      } catch (err) {
+        toast(err.message, 'bad');
+      }
+      pick.disabled = false;
+      pick.textContent = label;
+      file.value = '';
+    };
     box.appendChild(row);
   }
 
@@ -692,11 +710,15 @@ async function viewManage() {
   };
 
   function collect() {
+    const val = (id) => {
+      const el = document.getElementById(id);
+      return el ? el.value : '';
+    };
     return {
-      name: document.getElementById('cname').value.trim() || 'acc 1',
-      token: document.getElementById('ctoken').value.trim(),
-      waitSeconds: Number(document.getElementById('cwait').value) || 5,
-      channels: document.getElementById('cch').value,
+      name: val('cname').trim() || 'acc 1',
+      token: val('ctoken').trim(),
+      waitSeconds: Number(val('cwait')) || 5,
+      channels: val('cch'),
       messages: Array.from(msgs.querySelectorAll('input')).map((i) => i.value).filter((v) => v.trim()),
       images: Array.from(imgs.querySelectorAll('input')).map((i) => i.value.trim()).filter(Boolean),
       videos: Array.from(vids.querySelectorAll('input')).map((i) => i.value.trim()).filter(Boolean),

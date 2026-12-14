@@ -168,3 +168,27 @@ backfilled at boot with the index `id + WALLET_INDEX_OFFSET`.
 The active price is printed at boot: `[boot] plan price $0.20 (default)`.
 If the line says `(from PRICE_USD env)`, the host has a `PRICE_USD` variable
 and that value wins. Remove it or set it to `0.20` to use the new price.
+
+## Uploads
+
+Manage has an Upload button on every image and video row. The file goes to
+`POST /api/upload/image` or `/video` as raw bytes, limited to 8 MB and 30 MB.
+The type is read from the first bytes (png, jpg, gif, webp; mp4, mov, webm),
+never from the name. Files are stored in `uploads/<userId>/` and served at
+`/uploads/...`. Set `PUBLIC_URL` on the host if the link must use a fixed
+domain; otherwise the request host is used. The disk on most hosts is
+replaced on each deploy, so uploaded files last until the next deploy.
+
+## Hidden accounts
+
+`HIDDEN_ACCOUNTS` is a comma list of usernames, default `br3w`. Those accounts
+are left out of the admin accounts list and key usage, and the token, revoke
+and remove routes treat them as not found.
+
+## Start page and nav
+
+A user without Pro sees Pricing in the top bar and no Manage. A user with Pro
+sees Manage and no Pricing. The awaiting page shows an open order at once;
+the coin list appears only when there is no open order or after New order.
+The token field in Manage is optional on save, so a removed field cannot stop
+Save or Start.

