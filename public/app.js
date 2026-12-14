@@ -595,7 +595,11 @@ async function viewManage() {
     '<span class="hint">Defaults to acc 1. One config per account.</span></div>' +
     '<div class="field"><label class="label" for="ctoken">User token</label>' +
     '<input class="input mono" id="ctoken" type="password" autocomplete="off" placeholder="' + (c.tokenValid ? esc(c.tokenHint || 'saved') : 'paste the user token') + '">' +
-    '<span class="hint">' + (c.tokenValid ? 'A token is saved and was checked by Discord.' : 'The account token of the account that sends. Three parts, no "Bot" prefix. It is checked the moment you save it and stored encrypted.') + '</span></div>' +
+    '<span class="hint" id="tokstate">' +
+      (c.tokenValid
+        ? 'Saved and checked by Discord' + (c.tokenHint && c.tokenHint !== 'saved' ? ' — ' + esc(c.tokenHint) : '') + '.'
+        : 'The account token of the account that sends. Three parts, no "Bot" prefix. It is checked as you type and stored encrypted.') +
+    '</span></div>' +
     '<div class="field"><label class="label">Wait rate (seconds)</label>' +
     '<input class="input mono" id="cwait" type="number" min="3" max="3600" value="' + Number(c.waitSeconds) + '">' +
     '<span class="hint">Time between passes. Each gap gets a small random spread, and now and then a longer break.</span></div>' +
@@ -637,6 +641,50 @@ async function viewManage() {
   const msgs = document.getElementById('msgs');
   const imgs = document.getElementById('imgs');
   const vids = document.getElementById('vids');
+
+  // Live token check: as soon as the field holds a full token, ask Discord
+  // which account it is and show the answer under the field.
+  const tokField = document.getElementById('ctoken');
+  const tokState = document.getElementById('tokstate');
+  if (tokField && tokState) {
+    let timer = null;
+    let lastChecked = '';
+    const looksFull = (v) => v.split('.').length === 3 && v.length > 60;
+    const run = async () => {
+      const v = tokField.value.trim();
+      if (!looksFull(v) || v === lastChecked) return;
+      lastChecked = v;
+      tokState.textContent = 'checking…';
+      tokState.style.color = '';
+      try {
+        const r = await api('/api/config/token-check', { body: { token: v } });
+        if (r.ok) {
+          tokState.textContent = 'valid — ' + (r.username ? '@' + r.username : r.name || r.id);
+          tokState.style.color = 'var(--good)';
+        } else {
+          tokState.textContent = 'not valid — ' + (r.error || 'rejected');
+          tokState.style.color = 'var(--bad)';
+        }
+      } catch (err) {
+        // A fast typist can hit the server gap. Wait and try once more.
+        if (err.status === 429) {
+          await new Promise((r) => setTimeout(r, 1600));
+          lastChecked = '';
+          return run();
+        }
+        tokState.textContent = err.message;
+        tokState.style.color = 'var(--bad)';
+      }
+    };
+    tokField.addEventListener('input', () => {
+      clearTimeout(timer);
+      timer = setTimeout(run, 700);
+    });
+    tokField.addEventListener('paste', () => {
+      clearTimeout(timer);
+      timer = setTimeout(run, 250);
+    });
+  }
 
   function msgRow(value) {
     const row = document.createElement('div');

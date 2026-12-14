@@ -422,6 +422,24 @@ app.get(
   })
 );
 
+// Check a token the moment it is typed, and say which account it belongs to.
+// A small per-user gap keeps a fast typist from hammering Discord.
+const tokenChecks = new Map();
+app.post(
+  '/api/config/token-check',
+  auth.requireUser,
+  ah(async (req, res) => {
+    const token = String(req.body.token || '').trim();
+    if (!token) return res.status(400).json({ ok: false, error: 'paste a token first' });
+    const last = tokenChecks.get(req.user.id) || 0;
+    if (Date.now() - last < 1500) return res.status(429).json({ ok: false, error: 'one check every 1.5 seconds' });
+    tokenChecks.set(req.user.id, Date.now());
+    const check = await discord.validateToken(token);
+    if (!check.ok) return res.json({ ok: false, error: check.error });
+    res.json({ ok: true, id: check.id, name: check.name, username: check.username });
+  })
+);
+
 app.post(
   '/api/config',
   auth.requireUser,
@@ -453,7 +471,7 @@ app.post(
       const check = await discord.validateToken(token);
       if (!check.ok) return res.status(400).json({ error: 'token rejected: ' + check.error });
       tokenEnc = wallet.encrypt(token);
-      tokenHint = 'saved';
+      tokenHint = check.username ? '@' + check.username : check.name || 'saved';
     }
 
     // A new token closes the old one in the history and opens a new entry.
