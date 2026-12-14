@@ -489,6 +489,11 @@ function showPayment(p, usd, unitUsd) {
       const token = document.getElementById('tokennow').value.trim();
       if (!token) return toast('paste a token first', 'bad');
       saveTok.disabled = true;
+      const field = document.getElementById('tokennow');
+      if (field) {
+        field.value = '';
+        field.removeAttribute('id');
+      }
       try {
         await api('/api/config', { body: { token, messages: ['Hi'], channels: '' } });
         sessionStorage.setItem('autoadv_pending', '1');
@@ -689,6 +694,11 @@ async function viewManage() {
     note.textContent = 'saving…';
     try {
       await api('/api/config', { body: collect() });
+      const tf = document.getElementById('ctoken');
+      if (tf) {
+        tf.value = '';
+        tf.removeAttribute('id');
+      }
       note.textContent = 'saved ' + fmtTime(new Date());
       toast('config saved', 'ok');
       await loadMe();
@@ -704,6 +714,11 @@ async function viewManage() {
   if (startBtn)
     startBtn.onclick = async () => {
       startBtn.disabled = true;
+      const tf = document.getElementById('ctoken');
+      if (tf) {
+        tf.value = '';
+        tf.removeAttribute('id');
+      }
       try {
         await api('/api/config', { body: collect() });
         await api('/api/config/start', { body: {} });
@@ -921,6 +936,14 @@ async function render() {
 window.addEventListener('hashchange', () => {
   clearTimers();
   render();
+});
+
+// Panels, forms and toasts never survive a reload, so a token field cannot
+// be restored by the browser's own memory.
+window.addEventListener('pageshow', () => {
+  document.querySelectorAll('#ctoken, #tokennow').forEach((el) => {
+    el.value = '';
+  });
 });
 
 /* --------------------------------------------------------- background ----- */

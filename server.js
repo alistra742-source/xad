@@ -19,6 +19,38 @@ const PORT = Number(process.env.PORT || 3000);
 
 app.disable('x-powered-by');
 app.set('trust proxy', 1);
+
+// No frame, no MIME sniffing, no referrer leak. The UI keeps its own CSS and
+// script; there are no CDNs, so the policy stays tight.
+const CSP = [
+  "default-src 'self'",
+  "img-src 'self' data: https: blob:",
+  "media-src 'self' https: blob:",
+  "style-src 'self' 'unsafe-inline'",
+  "script-src 'self'",
+  "connect-src 'self'",
+  "font-src 'self' data:",
+  "frame-ancestors 'none'",
+  "base-uri 'none'",
+  "form-action 'self'",
+  "object-src 'none'",
+].join('; ');
+
+app.use((req, res, next) => {
+  res.setHeader('Content-Security-Policy', CSP);
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('X-Frame-Options', 'DENY');
+  res.setHeader('Referrer-Policy', 'no-referrer');
+  res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=(), payment=()');
+  res.setHeader('Cross-Origin-Opener-Policy', 'same-origin');
+  res.setHeader('Cross-Origin-Resource-Policy', 'same-origin');
+  res.setHeader('Cache-Control', 'no-store');
+  if (process.env.NODE_ENV === 'production') {
+    res.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
+  }
+  next();
+});
+
 app.use(express.json({ limit: '1mb' }));
 app.use(express.urlencoded({ extended: false, limit: '1mb' }));
 app.use(auth.loadUser);
@@ -291,7 +323,7 @@ app.post(
       const check = await discord.validateToken(token);
       if (!check.ok) return res.status(400).json({ error: 'token rejected: ' + check.error });
       tokenEnc = wallet.encrypt(token);
-      tokenHint = check.name ? `${check.name} · …${token.slice(-4)}` : `…${token.slice(-4)}`;
+      tokenHint = 'saved';
       tokenValid = true;
     }
 
@@ -460,9 +492,15 @@ app.get('*', (req, res) => {
 });
 
 app.use((err, req, res, next) => {
-  console.error('[http]', req.method, req.url, err.message);
   if (res.headersSent) return next(err);
-  res.status(500).json({ error: 'server error' });
+  const status = Number(err.status || err.statusCode || 500);
+  if (status >= 500) {
+    console.error('[http]', req.method, req.url.split('?')[0], err.message);
+    return res.status(500).json({ error: 'server error' });
+  }
+  // 4xx from body parsing and the like: the client sent something wrong.
+  console.warn('[http]', req.method, req.url.split('?')[0], status, err.message);
+  res.status(status).json({ error: status === 413 ? 'request too large' : 'bad request' });
 });
 
 /* -------------------------------------------------------------- boot ----- */
