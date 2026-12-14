@@ -97,7 +97,7 @@ function publicPayment(row) {
 }
 
 function toleranceUsd() {
-  return Number(process.env.TOLERANCE_USD == null ? 0.7 : process.env.TOLERANCE_USD);
+  return Number(process.env.TOLERANCE_USD == null ? 0.1 : process.env.TOLERANCE_USD);
 }
 
 function keyCode() {

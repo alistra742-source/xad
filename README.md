@@ -32,7 +32,7 @@ public/            UI
 | `DATABASE_URL` | Postgres connection string (Railway gives this). |
 | `PORT` | HTTP port, default 3000. |
 | `PRICE_USD` | Plan price in USD, default 0.2. |
-| `TOLERANCE_USD` | How far under the price a payment may be and still count, default 0.7. |
+| `TOLERANCE_USD` | How far under the price a payment may be and still count, default 0.1. |
 | `SOL_TREASURY`, `LTC_TREASURY`, `ETH_TREASURY` | Sweep targets. |
 | `WALLET_INDEX_OFFSET` | Added to the payment id to make the derivation index. Set once. |
 | `AUTO_SWEEP` | `0` turns off treasury sweeps. |
