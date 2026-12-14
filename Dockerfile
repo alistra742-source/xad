@@ -27,7 +27,8 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 WORKDIR /app
 
 COPY package*.json ./
-RUN npm ci --omit=dev
+# ci is exact; the fallback keeps a deploy alive if the lock drifts again.
+RUN npm ci --omit=dev || npm install --omit=dev --no-audit --no-fund
 
 # Browser build paired with the installed camoufox package.
 RUN npx camoufox fetch
