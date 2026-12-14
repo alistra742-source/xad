@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="dark" />
+    <title>xad</title>
+    <meta name="description" content="xad — one account, one scheduler, three coins." />
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%230b0b0c'/%3E%3Cpath d='M8 10h4l4 6 4-6h4l-6 9 6 9h-4l-4-6-4 6H8l6-9z' fill='%23e8e8ea'/%3E%3C/svg%3E" />
+    <link rel="stylesheet" href="/style.css" />
+  </head>
+  <body>
+    <canvas id="bg" aria-hidden="true"></canvas>
+    <div class="veil" aria-hidden="true"></div>
+
+    <header class="topbar" id="topbar"></header>
+
+    <main id="app" class="wrap"></main>
+
+    <div id="toasts" class="toasts" aria-live="polite"></div>
+    <div id="boot" class="boot"><span class="spinner"></span></div>
+
+    <script src="/app.js"></script>
+  </body>
+</html>

@@ -1,0 +1,505 @@
+'use strict';
+require('dotenv').config();
+
+const path = require('path');
+const crypto = require('crypto');
+const express = require('express');
+const bcrypt = require('bcryptjs');
+
+const db = require('./lib/db');
+const auth = require('./lib/auth');
+const wallet = require('./lib/wallet');
+const { amountFor } = require('./lib/prices');
+const payments = require('./lib/payments');
+const discord = require('./lib/discord');
+const { sweep } = require('./lib/sweep');
+
+const app = express();
+const PORT = Number(process.env.PORT || 3000);
+
+app.disable('x-powered-by');
+app.set('trust proxy', 1);
+app.use(express.json({ limit: '1mb' }));
+app.use(express.urlencoded({ extended: false, limit: '1mb' }));
+app.use(auth.loadUser);
+
+const ah = (fn) => (req, res, next) => Promise.resolve(fn(req, res, next)).catch(next);
+
+function cleanUrl(u) {
+  try {
+    const url = new URL(String(u));
+    return url.protocol === 'http:' || url.protocol === 'https:' ? url.toString() : null;
+  } catch {
+    return null;
+  }
+}
+
+function publicPayment(row) {
+  const meta = wallet.COINS[row.coin] || {};
+  return {
+    id: row.id,
+    coin: row.coin,
+    label: meta.label || row.coin,
+    ticker: meta.ticker || '',
+    address: row.address,
+    expected: Number(row.expected),
+    received: Number(row.received || 0),
+    status: row.status,
+    credited: !!row.credited,
+    expiresAt: row.expires_at,
+    createdAt: row.created_at,
+  };
+}
+
+function keyCode() {
+  const A = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+  const bytes = crypto.randomBytes(12);
+  let s = '';
+  for (const b of bytes) s += A[b % A.length];
+  return `XAD-${s.slice(0, 4)}-${s.slice(4, 8)}-${s.slice(8, 12)}`;
+}
+
+/* ---------------------------------------------------------------- auth ---- */
+
+app.post(
+  '/api/auth/signup',
+  ah(async (req, res) => {
+    const username = String(req.body.username || '').trim();
+    const password = String(req.body.password || '');
+    if (!/^[A-Za-z0-9_]{3,24}$/.test(username)) {
+      return res.status(400).json({ error: 'username: 3-24 letters, numbers or _' });
+    }
+    if (password.length < 6 || password.length > 128) {
+      return res.status(400).json({ error: 'password must be at least 6 characters' });
+    }
+    const hash = await bcrypt.hash(password, 11);
+    try {
+      const r = await db.q('INSERT INTO users (username, password_hash) VALUES ($1, $2) RETURNING id, username', [
+        username,
+        hash,
+      ]);
+      const user = r.rows[0];
+      await payments.ensureConfig(user.id);
+      auth.setSession(res, { u: user.id });
+      res.json({ ok: true, user: { id: user.id, username: user.username } });
+    } catch (err) {
+      if (err.code === '23505') return res.status(409).json({ error: 'that username is taken' });
+      throw err;
+    }
+  })
+);
+
+app.post(
+  '/api/auth/login',
+  ah(async (req, res) => {
+    const username = String(req.body.username || '').trim();
+    const password = String(req.body.password || '');
+    const r = await db.q('SELECT id, username, password_hash FROM users WHERE lower(username) = lower($1)', [
+      username,
+    ]);
+    const user = r.rows[0];
+    const ok = user ? await bcrypt.compare(password, user.password_hash) : false;
+    if (!ok) return res.status(401).json({ error: 'wrong username or password' });
+    await payments.ensureConfig(user.id);
+    auth.setSession(res, { u: user.id });
+    res.json({ ok: true, user: { id: user.id, username: user.username } });
+  })
+);
+
+app.post('/api/auth/logout', (req, res) => {
+  auth.clearSession(res);
+  res.json({ ok: true });
+});
+
+/* ------------------------------------------------------------ session ----- */
+
+app.get(
+  '/api/me',
+  ah(async (req, res) => {
+    if (!req.user) return res.json({ user: null, admin: false });
+    await payments.ensureConfig(req.user.id);
+    const c = await db.q(
+      'SELECT name, token_valid, token_hint, running, wait_seconds, channels, messages, images, videos FROM configs WHERE user_id = $1',
+      [req.user.id]
+    );
+    const cfg = c.rows[0] || {};
+    res.json({
+      user: {
+        id: req.user.id,
+        username: req.user.username,
+        planExpiresAt: req.user.plan_expires_at,
+        pro: auth.isPro(req.user),
+        createdAt: req.user.created_at,
+      },
+      admin: !!req.isAdmin,
+      config: {
+        name: cfg.name || 'acc 1',
+        tokenValid: !!cfg.token_valid,
+        tokenHint: cfg.token_hint || '',
+        running: !!cfg.running,
+        waitSeconds: cfg.wait_seconds || 5,
+        channels: cfg.channels || '',
+        messages: cfg.messages || ['Hi'],
+        images: cfg.images || [],
+        videos: cfg.videos || [],
+      },
+    });
+  })
+);
+
+/* -------------------------------------------------------------- plans ----- */
+
+app.get(
+  '/api/payments',
+  auth.requireUser,
+  ah(async (req, res) => {
+    const r = await db.q(
+      `SELECT * FROM payments WHERE user_id = $1 ORDER BY id DESC LIMIT 12`,
+      [req.user.id]
+    );
+    res.json({ payments: r.rows.map(publicPayment) });
+  })
+);
+
+app.post(
+  '/api/checkout',
+  auth.requireUser,
+  ah(async (req, res) => {
+    const coin = String(req.body.coin || '').toLowerCase();
+    if (!wallet.COINS[coin]) return res.status(400).json({ error: 'pick solana, litecoin or ethereum' });
+
+    const open = await db.q(
+      `SELECT count(*)::int AS n FROM payments
+        WHERE user_id = $1 AND status = 'pending' AND expires_at > now()`,
+      [req.user.id]
+    );
+    if (open.rows[0].n >= 3) return res.status(429).json({ error: 'you already have 3 open orders' });
+
+    const { amount, unitUsd, usd } = await amountFor(coin);
+    const ins = await db.q(
+      `INSERT INTO payments (user_id, coin, expected, expires_at)
+       VALUES ($1, $2, $3, now() + interval '1 hour')
+       RETURNING *`,
+      [req.user.id, coin, amount]
+    );
+    const row = ins.rows[0];
+    const node = wallet.derive(coin, row.id + Number(process.env.WALLET_INDEX_OFFSET || 0));
+    const upd = await db.q(`UPDATE payments SET address = $2 WHERE id = $1 RETURNING *`, [row.id, node.address]);
+    console.log(`[pay] new order id=${row.id} user=${req.user.id} ${coin} ${node.address} want=${amount}`);
+    res.json({ payment: publicPayment(upd.rows[0]), usd, unitUsd });
+  })
+);
+
+app.get(
+  '/api/payments/:id',
+  auth.requireUser,
+  ah(async (req, res) => {
+    const r = await db.q('SELECT * FROM payments WHERE id = $1 AND user_id = $2', [
+      Number(req.params.id),
+      req.user.id,
+    ]);
+    if (!r.rows[0]) return res.status(404).json({ error: 'no such order' });
+    res.json({ payment: publicPayment(r.rows[0]) });
+  })
+);
+
+app.post(
+  '/api/redeem',
+  auth.requireUser,
+  ah(async (req, res) => {
+    const code = String(req.body.key || '').trim();
+    if (!code) return res.status(400).json({ error: 'enter a key' });
+
+    if (auth.checkAdminKey(code)) {
+      auth.setSession(res, { u: req.user.id, a: true });
+      return res.json({ ok: true, admin: true });
+    }
+
+    const found = await db.q('SELECT id, days FROM redeem_keys WHERE upper(code) = upper($1) AND used_at IS NULL', [
+      code,
+    ]);
+    const key = found.rows[0];
+    if (!key) return res.status(404).json({ error: 'key not found or already used' });
+
+    const claim = await db.q(
+      `UPDATE redeem_keys SET used_by = $2, used_at = now()
+        WHERE id = $1 AND used_at IS NULL RETURNING id, days`,
+      [key.id, req.user.id]
+    );
+    if (!claim.rows[0]) return res.status(409).json({ error: 'key was just used' });
+
+    const until = await payments.grantDays(req.user.id, claim.rows[0].days);
+    res.json({ ok: true, days: claim.rows[0].days, planExpiresAt: until });
+  })
+);
+
+/* ------------------------------------------------------------- config ---- */
+
+app.get(
+  '/api/config',
+  auth.requireUser,
+  ah(async (req, res) => {
+    await payments.ensureConfig(req.user.id);
+    const r = await db.q('SELECT * FROM configs WHERE user_id = $1', [req.user.id]);
+    const c = r.rows[0];
+    res.json({
+      config: {
+        name: c.name,
+        tokenValid: c.token_valid,
+        tokenHint: c.token_hint || '',
+        messages: c.messages,
+        channels: c.channels,
+        waitSeconds: c.wait_seconds,
+        images: c.images,
+        videos: c.videos,
+        running: c.running,
+      },
+      pro: auth.isPro(req.user),
+    });
+  })
+);
+
+app.post(
+  '/api/config',
+  auth.requireUser,
+  ah(async (req, res) => {
+    const body = req.body || {};
+    const name = String(body.name || 'acc 1').slice(0, 40) || 'acc 1';
+    const waitSeconds = Math.min(3600, Math.max(3, Number(body.waitSeconds) || 5));
+
+    let messages = Array.isArray(body.messages) ? body.messages : [];
+    messages = messages.map((m) => String(m || '').slice(0, 1000)).filter((m) => m.trim().length > 0).slice(0, 20);
+    if (!messages.length) messages = ['Hi'];
+
+    const images = (Array.isArray(body.images) ? body.images : [])
+      .map(cleanUrl)
+      .filter(Boolean)
+      .slice(0, 8);
+    const videos = (Array.isArray(body.videos) ? body.videos : [])
+      .map(cleanUrl)
+      .filter(Boolean)
+      .slice(0, 4);
+
+    const channels = discord.parseChannels(body.channels).join(', ');
+    await payments.ensureConfig(req.user.id);
+
+    let tokenEnc;
+    let tokenHint;
+    let tokenValid;
+    const token = String(body.token || '').trim();
+    if (token) {
+      const check = await discord.validateToken(token);
+      if (!check.ok) return res.status(400).json({ error: 'token rejected: ' + check.error });
+      tokenEnc = wallet.encrypt(token);
+      tokenHint = check.name ? `${check.name} · …${token.slice(-4)}` : `…${token.slice(-4)}`;
+      tokenValid = true;
+    }
+
+    const r = await db.q(
+      `UPDATE configs SET
+         name = $2,
+         wait_seconds = $3,
+         messages = $4::jsonb,
+         images = $5::jsonb,
+         videos = $6::jsonb,
+         channels = $7,
+         token_enc = COALESCE($8::text, token_enc),
+         token_hint = COALESCE($9::text, token_hint),
+         token_valid = CASE WHEN $10::boolean THEN true ELSE token_valid END,
+         updated_at = now()
+       WHERE user_id = $1
+       RETURNING name, messages, channels, wait_seconds, images, videos, running, token_valid, token_hint`,
+      [
+        req.user.id,
+        name,
+        waitSeconds,
+        JSON.stringify(messages),
+        JSON.stringify(images),
+        JSON.stringify(videos),
+        channels,
+        tokenEnc || null,
+        tokenHint || null,
+        !!token,
+      ]
+    );
+    res.json({ ok: true, config: r.rows[0] });
+  })
+);
+
+app.post(
+  '/api/config/start',
+  auth.requireUser,
+  ah(async (req, res) => {
+    if (!auth.isPro(req.user)) return res.status(402).json({ error: 'an active Pro plan is required' });
+    const r = await db.q('SELECT * FROM configs WHERE user_id = $1', [req.user.id]);
+    const c = r.rows[0];
+    if (!c || !c.token_enc) return res.status(400).json({ error: 'save a valid bot token first' });
+    if (!discord.parseChannels(c.channels).length) return res.status(400).json({ error: 'add at least one channel id' });
+    await db.q('UPDATE configs SET running = true, updated_at = now() WHERE user_id = $1', [req.user.id]);
+    discord.start(req.user.id);
+    res.json({ ok: true, running: true });
+  })
+);
+
+app.post(
+  '/api/config/stop',
+  auth.requireUser,
+  ah(async (req, res) => {
+    discord.stop(req.user.id);
+    await db.q('UPDATE configs SET running = false, updated_at = now() WHERE user_id = $1', [req.user.id]);
+    res.json({ ok: true, running: false });
+  })
+);
+
+app.get(
+  '/api/config/log',
+  auth.requireUser,
+  ah(async (req, res) => {
+    const r = await db.q(
+      'SELECT channel, ok, error, created_at FROM send_log WHERE user_id = $1 ORDER BY id DESC LIMIT 25',
+      [req.user.id]
+    );
+    res.json({ log: r.rows });
+  })
+);
+
+/* -------------------------------------------------------------- admin ---- */
+
+app.get(
+  '/api/admin/accounts',
+  auth.requireAdmin,
+  ah(async (req, res) => {
+    const r = await db.q(
+      `SELECT u.id, u.username, u.created_at, u.plan_expires_at,
+              (u.plan_expires_at IS NOT NULL AND u.plan_expires_at > now()) AS active,
+              (SELECT count(*)::int FROM payments p WHERE p.user_id = u.id) AS orders,
+              (SELECT max(created_at) FROM payments p WHERE p.user_id = u.id AND p.status = 'paid') AS last_paid
+         FROM users u
+        ORDER BY u.id DESC
+        LIMIT 500`
+    );
+    res.json({ accounts: r.rows });
+  })
+);
+
+app.get(
+  '/api/admin/keys',
+  auth.requireAdmin,
+  ah(async (req, res) => {
+    const r = await db.q(
+      `SELECT k.id, k.code, k.days, k.created_at, k.used_at, u.username AS used_by
+         FROM redeem_keys k LEFT JOIN users u ON u.id = k.used_by
+        ORDER BY k.id DESC LIMIT 300`
+    );
+    res.json({ keys: r.rows });
+  })
+);
+
+app.post(
+  '/api/admin/keys',
+  auth.requireAdmin,
+  ah(async (req, res) => {
+    const count = Math.min(50, Math.max(1, Number(req.body.count) || 1));
+    const days = Math.min(3650, Math.max(1, Number(req.body.days) || 30));
+    const made = [];
+    for (let i = 0; i < count; i++) {
+      for (let attempt = 0; attempt < 5; attempt++) {
+        const code = keyCode();
+        const r = await db.q(
+          `INSERT INTO redeem_keys (code, days) VALUES ($1, $2) ON CONFLICT (code) DO NOTHING RETURNING code`,
+          [code, days]
+        );
+        if (r.rows[0]) {
+          made.push({ code: r.rows[0].code, days });
+          break;
+        }
+      }
+    }
+    res.json({ ok: true, keys: made });
+  })
+);
+
+app.post(
+  '/api/admin/revoke',
+  auth.requireAdmin,
+  ah(async (req, res) => {
+    const id = Number(req.body.userId);
+    if (!id) return res.status(400).json({ error: 'userId required' });
+    await db.q('UPDATE users SET plan_expires_at = now() WHERE id = $1', [id]);
+    await db.q('UPDATE configs SET running = false WHERE user_id = $1', [id]);
+    discord.stop(id);
+    res.json({ ok: true });
+  })
+);
+
+app.post(
+  '/api/admin/sweep',
+  auth.requireAdmin,
+  ah(async (req, res) => {
+    const id = Number(req.body.paymentId);
+    if (!id) return res.status(400).json({ error: 'paymentId required' });
+    const out = await sweep(undefined, id).catch((err) => ({ ok: false, reason: err.message }));
+    res.json({ ok: !!(out && out.ok), result: out });
+  })
+);
+
+/* ------------------------------------------------------------- static ---- */
+
+app.get('/api/health', (req, res) => {
+  res.json({ ok: true, loops: discord.running().length, now: new Date().toISOString() });
+});
+
+app.use(express.static(path.join(__dirname, 'public'), { extensions: ['html'] }));
+
+app.get('*', (req, res) => {
+  res.sendFile(path.join(__dirname, 'public', 'index.html'));
+});
+
+app.use((err, req, res, next) => {
+  console.error('[http]', req.method, req.url, err.message);
+  if (res.headersSent) return next(err);
+  res.status(500).json({ error: 'server error' });
+});
+
+/* -------------------------------------------------------------- boot ----- */
+
+function requiredEnv() {
+  const missing = [];
+  if (!process.env.SECRET_PHRASE) missing.push('SECRET_PHRASE');
+  if (!process.env.ADMIN_KEY) missing.push('ADMIN_KEY');
+  if (!process.env.DATABASE_URL) missing.push('DATABASE_URL');
+  if (missing.length) console.error('[boot] missing env: ' + missing.join(', '));
+  return missing;
+}
+
+async function connectDb(tries) {
+  for (let i = 1; i <= tries; i++) {
+    try {
+      await db.init();
+      console.log('[db] connected, schema ready');
+      return true;
+    } catch (err) {
+      console.error(`[db] connect attempt ${i}/${tries} failed: ${err.message}`);
+      await new Promise((r) => setTimeout(r, 3000));
+    }
+  }
+  return false;
+}
+
+async function boot() {
+  requiredEnv();
+  const ok = await connectDb(12);
+  app.listen(PORT, '0.0.0.0', () => {
+    console.log(`[http] xad listening on :${PORT}`);
+  });
+  if (ok) {
+    payments.start();
+    discord.resumeAll().catch((err) => console.error('[discord] resume failed:', err.message));
+  }
+}
+
+process.on('unhandledRejection', (err) => console.error('[unhandled]', err && err.message ? err.message : err));
+
+if (require.main === module) boot();
+
+module.exports = app;

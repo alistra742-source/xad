@@ -1,1 +1,79 @@
 # xad
+
+Subscription site. Sign up, open Main or Pricing, pay $3 in SOL, LTC or ETH,
+get Pro for 30 days, run one scheduler config.
+
+## Stack
+
+- Node 20+, Express, one process, no build step.
+- Postgres for accounts, orders, keys, config and the send log.
+- Static front end in `public/` (black / grey, animated canvas).
+
+## Files
+
+```
+server.js          routes, auth, checkout, admin, config
+lib/db.js          pool + schema, created on boot
+lib/auth.js        signed cookie session, admin guard
+lib/wallet.js      address derivation, token encryption
+lib/prices.js      USD -> coin amount, CoinGecko feed with fallbacks
+lib/payments.js    chain watcher, plan credit, expiry
+lib/sweep.js       move a paid balance to the treasury wallet
+lib/discord.js     message loop (bot token)
+public/            UI
+```
+
+## Environment
+
+| Name | What it does |
+| --- | --- |
+| `SECRET_PHRASE` | Seed phrase. Derives every payment address and encrypts the stored bot token. Set it once, never change it. |
+| `ADMIN_KEY` | Opens the admin panel through the redeem box. Never sent to the browser. |
+| `DATABASE_URL` | Postgres connection string (Railway gives this). |
+| `PORT` | HTTP port, default 3000. |
+| `PRICE_USD` | Plan price, default 3. |
+| `SOL_TREASURY`, `LTC_TREASURY`, `ETH_TREASURY` | Sweep targets. |
+| `WALLET_INDEX_OFFSET` | Added to the payment id to make the derivation index. Set once. |
+| `AUTO_SWEEP` | `0` turns off treasury sweeps. |
+| `ETH_RPC`, `SOL_RPC`, `LTC_API` | Override the public chain endpoints. |
+
+## Payment flow
+
+1. `POST /api/checkout` makes a row, then derives the deposit key at
+   `index = payment.id + WALLET_INDEX_OFFSET` (ETH `m/44'/60'`, LTC `m/44'/2'`,
+   SOL `m/44'/501'/<i>'/0'`).
+2. The watcher reads the chain every 20s for every uncredited address. The
+   order shows as Awaiting for one hour, then it is marked expired and leaves
+   the Awaiting list. The address is still watched after that.
+3. When the amount arrives (97% tolerance), the payment is marked paid and 30
+   days are added. `AUTO_SWEEP=1` then moves the balance to the treasury.
+4. Addresses are never reused. The private key is re-derived from the seed at
+   sweep time and is not stored.
+
+## Scheduler
+
+The Manage page stores one config: name, token, messages, channel ids, wait
+rate, up to 8 images and 4 videos. The loop plays the messages in order and
+sends to every channel at the same time. This uses an official Discord **bot**
+token from the Developer Portal. A user-account token is rejected on save.
+
+## Run
+
+```bash
+npm install
+cp .env.example .env      # fill it in
+npm start
+```
+
+## Railway
+
+1. Create the service from this repo. Add the Postgres plugin.
+2. Set `SECRET_PHRASE`, `ADMIN_KEY`, `DATABASE_URL`, and the treasury values.
+3. Deploy. The schema is created on the first boot.
+
+## Notes
+
+- `ADMIN_KEY` is compared in constant time and never written to the database
+  or to the page.
+- Session cookies are HMAC-signed with a key made from `SECRET_PHRASE`.
+- Changing `SECRET_PHRASE` breaks address derivation and every saved token.

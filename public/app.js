@@ -1,0 +1,970 @@
+'use strict';
+
+/* ------------------------------------------------------------------ util -- */
+
+const app = document.getElementById('app');
+const topbar = document.getElementById('topbar');
+const toasts = document.getElementById('toasts');
+
+const state = {
+  me: null,
+  admin: false,
+  cfg: null,
+  payment: null,
+  timer: null,
+  poll: null,
+  booted: false,
+};
+
+const esc = (v) =>
+  String(v == null ? '' : v).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+function toast(text, kind) {
+  const el = document.createElement('div');
+  el.className = 'toast ' + (kind || '');
+  el.textContent = text;
+  toasts.appendChild(el);
+  setTimeout(() => {
+    el.style.transition = 'opacity .3s, transform .3s';
+    el.style.opacity = '0';
+    el.style.transform = 'translateY(6px)';
+    setTimeout(() => el.remove(), 320);
+  }, 4200);
+}
+
+async function api(path, opts) {
+  const o = opts || {};
+  const res = await fetch(path, {
+    method: o.method || (o.body ? 'POST' : 'GET'),
+    credentials: 'same-origin',
+    headers: { 'content-type': 'application/json' },
+    body: o.body ? JSON.stringify(o.body) : undefined,
+  });
+  let data = null;
+  try {
+    data = await res.json();
+  } catch {
+    data = null;
+  }
+  if (!res.ok) {
+    const err = new Error((data && data.error) || 'request failed (' + res.status + ')');
+    err.status = res.status;
+    throw err;
+  }
+  return data || {};
+}
+
+const route = () => {
+  const h = (location.hash || '#/').replace(/^#/, '').split('?')[0];
+  return h === '' ? '/' : h;
+};
+
+function go(path) {
+  if (route() === path) render();
+  else location.hash = '#' + path;
+}
+
+function clearTimers() {
+  if (state.timer) clearInterval(state.timer);
+  if (state.poll) clearInterval(state.poll);
+  state.timer = null;
+  state.poll = null;
+}
+
+const fmtDate = (d) => (d ? new Date(d).toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' }) : '—');
+const fmtTime = (d) => (d ? new Date(d).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' }) : '—');
+
+function mmss(ms) {
+  const s = Math.max(0, Math.floor(ms / 1000));
+  const m = Math.floor(s / 60);
+  return String(m).padStart(2, '0') + ':' + String(s % 60).padStart(2, '0');
+}
+
+const COINS = [
+  { key: 'solana', name: 'Solana', ticker: 'SOL', glyph: '◎', note: 'fast, cheap' },
+  { key: 'litecoin', name: 'Litecoin', ticker: 'LTC', glyph: 'Ł', note: 'low fee' },
+  { key: 'ethereum', name: 'Ethereum', ticker: 'ETH', glyph: 'Ξ', note: 'mainnet' },
+];
+
+const CHECK = '<svg width="15" height="15" viewBox="0 0 16 16" fill="none"><path d="M3 8.5l3.2 3.2L13 5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+
+async function copy(text) {
+  try {
+    await navigator.clipboard.writeText(text);
+    toast('copied', 'ok');
+  } catch {
+    const ta = document.createElement('textarea');
+    ta.value = text;
+    document.body.appendChild(ta);
+    ta.select();
+    document.execCommand('copy');
+    ta.remove();
+    toast('copied', 'ok');
+  }
+}
+
+/* ---------------------------------------------------------------- shell --- */
+
+function renderTopbar() {
+  const r = route();
+  const link = (path, label) =>
+    '<button class="navlink ' + (r === path ? 'on' : '') + '" data-go="' + path + '">' + label + '</button>';
+
+  let right = '';
+  if (state.me) {
+    right =
+      '<div class="navlinks">' +
+      link('/', 'Main') +
+      link('/pricing', 'Pricing') +
+      link('/manage', 'Manage') +
+      (state.admin ? link('/admin', 'Admin') : '') +
+      '</div>' +
+      '<div class="who"><span class="avatar">' +
+      esc(state.me.username.slice(0, 1).toUpperCase()) +
+      '</span><span class="name">' +
+      esc(state.me.username) +
+      '</span><button class="btn ghost sm" id="logout">Log out</button></div>';
+  } else {
+    right = '<div class="navlinks"><button class="btn primary sm" data-go="/login">Sign in</button></div>';
+  }
+
+  topbar.innerHTML =
+    '<a class="brand" data-go="/"><span class="mark">x</span> xad</a>' + right;
+
+  topbar.querySelectorAll('[data-go]').forEach((el) => {
+    el.onclick = () => go(el.dataset.go);
+  });
+  const out = document.getElementById('logout');
+  if (out)
+    out.onclick = async () => {
+      await api('/api/auth/logout', { body: {} });
+      state.me = null;
+      state.admin = false;
+      state.cfg = null;
+      toast('signed out');
+      go('/login');
+    };
+}
+
+/* ---------------------------------------------------------------- views --- */
+
+function viewAuth(mode) {
+  clearTimers();
+  const signup = mode === 'signup';
+  app.innerHTML =
+    '<section class="hero fade">' +
+    '<span class="eyebrow"><i class="dot"></i> access gate</span>' +
+    '<h1 class="shine">One login.<br>One account.<br>Everything after that.</h1>' +
+    '<p class="lead">Create an account to reach Main and Pricing. Pro unlocks the scheduler, images, video and auto reply. Pay in SOL, LTC or ETH.</p>' +
+    '<div class="statline">' +
+    '<div class="stat"><b>3</b><span class="muted">coins</span></div>' +
+    '<div class="stat"><b>$3</b><span class="muted">per month</span></div>' +
+    '<div class="stat"><b>1h</b><span class="muted">payment window</span></div>' +
+    '</div>' +
+    '</section>' +
+    '<section class="grid2 fade">' +
+    '<div class="card hover">' +
+    '<div class="row spread" style="margin-bottom:16px">' +
+    '<h2>' + (signup ? 'Create account' : 'Welcome back') + '</h2>' +
+    '<span class="badge">' + (signup ? 'sign up' : 'log in') + '</span>' +
+    '</div>' +
+    '<form id="authform" class="stack" style="gap:14px">' +
+    '<div class="field"><label class="label" for="u">Username</label>' +
+    '<input class="input" id="u" name="username" autocomplete="username" placeholder="your handle" required></div>' +
+    '<div class="field"><label class="label" for="p">Password</label>' +
+    '<input class="input" id="p" name="password" type="password" autocomplete="' + (signup ? 'new-password' : 'current-password') + '" placeholder="at least 6 characters" required></div>' +
+    '<div class="err" id="autherr"></div>' +
+    '<button class="btn primary wide" type="submit">' + (signup ? 'Create account' : 'Log in') + '</button>' +
+    '</form>' +
+    '<div class="hairline"></div>' +
+    '<div class="muted">' + (signup ? 'Already have an account? ' : 'No account yet? ') +
+    '<button class="navlink" style="padding:0;color:#fff" data-go="/login' + (signup ? '' : '?signup') + '">' +
+    (signup ? 'Log in' : 'Create one') + '</button></div>' +
+    '</div>' +
+    '<div class="card">' +
+    '<span class="eyebrow" style="margin-bottom:14px"><i class="dot"></i> included in pro</span>' +
+    '<div class="stack" style="gap:12px;margin-top:10px">' +
+    ['1 account slot', 'Image drops, 8 per message', 'Video drops, 4 per message', 'Auto reply DM', 'Message loop with stop control', 'Live send log'].map((f) =>
+      '<div class="checkline">' + CHECK + '<span>' + f + '</span></div>'
+    ).join('') +
+    '</div>' +
+    '<div class="hairline"></div>' +
+    '<p class="muted">Keys open Pro without a wallet. One key, one account.</p>' +
+    '</div>' +
+    '</section>';
+
+  document.getElementById('authform').onsubmit = async (e) => {
+    e.preventDefault();
+    const err = document.getElementById('autherr');
+    err.textContent = '';
+    const username = document.getElementById('u').value.trim();
+    const password = document.getElementById('p').value;
+    try {
+      await api(signup ? '/api/auth/signup' : '/api/auth/login', { body: { username, password } });
+      await loadMe();
+      toast(signup ? 'account created — welcome' : 'signed in', 'ok');
+      go('/');
+    } catch (ex) {
+      err.textContent = ex.message;
+    }
+  };
+  app.querySelectorAll('[data-go]').forEach((el) => (el.onclick = () => go(el.dataset.go)));
+}
+
+function statusBadge(p) {
+  if (p.credited || p.status === 'paid') return '<span class="badge on">paid</span>';
+  if (p.status === 'expired') return '<span class="badge bad">expired</span>';
+  return '<span class="badge wait">awaiting</span>';
+}
+
+function viewMain() {
+  clearTimers();
+  const pro = state.me && state.me.pro;
+  const expires = state.me && state.me.planExpiresAt;
+
+  app.innerHTML =
+    '<section class="hero fade">' +
+    '<span class="eyebrow"><i class="dot ' + (pro ? '' : 'off') + '"></i> ' + (pro ? 'pro active' : 'free account') + '</span>' +
+    '<h1>Welcome back,<br><span class="shine">' + esc(state.me ? state.me.username : '') + '.</span></h1>' +
+    '<p class="lead">' + (pro
+      ? 'Your plan is live until ' + fmtDate(expires) + '. Open Manage to run the scheduler.'
+      : 'Main is open. Pricing holds the Pro plan — unlock Manage, images, video and auto reply.') +
+    '</p>' +
+    '<div class="hero-actions">' +
+    '<button class="btn primary" data-go="' + (pro ? '/manage' : '/pricing') + '">' + (pro ? 'Open Manage' : 'Unlock Pro — $3/mo') + '</button>' +
+    '<button class="btn ghost" data-go="/pricing">' + (pro ? 'Billing' : 'See what is inside') + '</button>' +
+    '</div>' +
+    '</section>' +
+    '<section class="grid3 fade" style="margin-bottom:18px">' +
+    [['Plan', pro ? 'Pro' : 'None', pro ? 'renews monthly' : 'no active plan'],
+     ['Expires', expires ? fmtDate(expires) : '—', pro ? '30 days per payment' : 'pay or redeem a key'],
+     ['Scheduler', (state.cfg && state.cfg.running) ? 'Running' : 'Idle', (state.cfg && state.cfg.tokenValid) ? 'token valid' : 'token not set']]
+      .map((s) =>
+        '<div class="card"><div class="stat"><span class="muted">' + s[0] + '</span><b>' + s[1] + '</b><span class="muted">' + s[2] + '</span></div></div>'
+      ).join('') +
+    '</section>' +
+    '<section class="grid2 fade">' +
+    '<div class="card hover">' +
+    '<div class="row spread"><span class="eyebrow">pricing</span><span class="badge">one plan</span></div>' +
+    '<h2 style="margin:12px 0 6px">Pro — $3 / month</h2>' +
+    '<p>One account. Images and video on every message. Auto reply DM. Pay with SOL, LTC or ETH, or open it with a key.</p>' +
+    '<div class="hairline"></div>' +
+    '<button class="btn primary" data-go="/pricing">Go to Pricing</button>' +
+    '</div>' +
+    '<div class="card hover">' +
+    '<div class="row spread"><span class="eyebrow">manage</span><span class="badge ' + (pro ? 'on' : '') + '">' + (pro ? 'unlocked' : 'locked') + '</span></div>' +
+    '<h2 style="margin:12px 0 6px">Your config</h2>' +
+    '<p>Token, message list, channel ids, wait rate, media. Start and stop at any time.</p>' +
+    '<div class="hairline"></div>' +
+    '<button class="btn ' + (pro ? 'primary' : 'ghost') + '" data-go="/manage">' + (pro ? 'Manage now' : 'Preview Manage') + '</button>' +
+    '</div>' +
+    '</section>' +
+    '<section class="card flush fade" style="margin-top:18px">' +
+    '<div class="row spread" style="padding:18px 20px"><span class="eyebrow">recent orders</span>' +
+    '<button class="btn ghost sm" data-go="/awaiting">New order</button></div>' +
+    '<div id="orders" class="scroll"><div class="muted" style="padding:0 20px 20px">loading…</div></div>' +
+    '</section>';
+
+  app.querySelectorAll('[data-go]').forEach((el) => (el.onclick = () => go(el.dataset.go)));
+  loadOrders();
+}
+
+async function loadOrders() {
+  const box = document.getElementById('orders');
+  if (!box) return;
+  try {
+    const { payments } = await api('/api/payments');
+    if (!payments.length) {
+      box.innerHTML = '<div class="muted" style="padding:0 20px 20px">No orders yet. Pricing starts one.</div>';
+      return;
+    }
+    box.innerHTML =
+      '<table class="table"><thead><tr><th>#</th><th>Coin</th><th>Address</th><th>Status</th><th>Created</th></tr></thead><tbody>' +
+      payments.slice(0, 6).map((p) =>
+        '<tr><td class="mono">' + p.id + '</td><td>' + esc(p.label) + '</td>' +
+        '<td class="mono" style="max-width:260px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' + esc(p.address) + '</td>' +
+        '<td>' + statusBadge(p) + '</td><td class="muted">' + fmtDate(p.createdAt) + ' ' + fmtTime(p.createdAt) + '</td></tr>'
+      ).join('') +
+      '</tbody></table>';
+  } catch (err) {
+    box.innerHTML = '<div class="muted" style="padding:0 20px 20px">' + esc(err.message) + '</div>';
+  }
+}
+
+function viewPricing() {
+  clearTimers();
+  const pro = state.me && state.me.pro;
+  app.innerHTML =
+    '<section class="hero fade" style="padding-bottom:6px">' +
+    '<span class="eyebrow"><i class="dot"></i> pricing</span>' +
+    '<h1>One plan. <span class="shine">Three coins.</span></h1>' +
+    '<p class="lead">Pro is $3 a month. Pay from any wallet, or open it with a key. The address closes one hour after it is made; the plan stays for thirty days.</p>' +
+    '</section>' +
+    '<section class="grid2 fade">' +
+    '<div class="card hover">' +
+    '<div class="row spread"><span class="badge on">pro</span><span class="muted">billed monthly</span></div>' +
+    '<div class="row" style="align-items:baseline;gap:8px;margin:14px 0 4px">' +
+    '<span class="big-amount" style="font-size:44px">$3</span><span class="muted">/ month</span></div>' +
+    '<p>Everything the scheduler needs. One config, one bot token, unlimited messages in the loop.</p>' +
+    '<div class="hairline"></div>' +
+    '<div class="stack" style="gap:11px">' +
+    ['1 account configuration', 'Image access — 8 per message', 'Video access — 4 per message', 'Auto reply DM', 'Multiple messages, looped', 'Send log with per-channel result'].map((f) =>
+      '<div class="checkline">' + CHECK + '<span>' + f + '</span></div>'
+    ).join('') +
+    '</div>' +
+    '<div class="hairline"></div>' +
+    '<button class="btn primary wide" id="buy">' + (pro ? 'Extend 30 days' : 'Buy Pro') + '</button>' +
+    '<p class="hint" style="margin-top:10px">Pick SOL, LTC or ETH on the next screen. A fresh address is made for each order.</p>' +
+    '</div>' +
+    '<div class="stack">' +
+    '<div class="card hover">' +
+    '<span class="eyebrow">redeem</span>' +
+    '<h2 style="margin:10px 0 6px">Have a key?</h2>' +
+    '<p>Keys carry 30 days of Pro. One key, one account, one use.</p>' +
+    '<form id="keyform" class="row" style="margin-top:14px;gap:8px">' +
+    '<input class="input mono" id="key" placeholder="XAD-XXXX-XXXX-XXXX" autocomplete="off" style="flex:1">' +
+    '<button class="btn" type="submit">Redeem</button>' +
+    '</form>' +
+    '<div class="err" id="keyerr" style="margin-top:8px"></div>' +
+    '</div>' +
+    '<div class="card">' +
+    '<span class="eyebrow">payment flow</span>' +
+    '<div class="stack" style="gap:10px;margin-top:12px">' +
+    [['1', 'Pick a coin', 'SOL, LTC or ETH.'],
+     ['2', 'Send to the address', 'The exact amount is shown.'],
+     ['3', 'Wait for confirm', 'The watcher checks every 20s.'],
+     ['4', 'Pro is added', '30 days, on top of the current plan.']].map((s) =>
+      '<div class="row" style="gap:12px;align-items:flex-start"><span class="badge" style="min-width:26px;justify-content:center">' + s[0] + '</span>' +
+      '<div><b style="font-weight:600">' + s[1] + '</b><div class="muted">' + s[2] + '</div></div></div>'
+    ).join('') +
+    '</div>' +
+    '</div>' +
+    '</div>' +
+    '</section>';
+
+  document.getElementById('buy').onclick = () => go('/awaiting');
+
+  document.getElementById('keyform').onsubmit = async (e) => {
+    e.preventDefault();
+    const err = document.getElementById('keyerr');
+    err.textContent = '';
+    const key = document.getElementById('key').value.trim();
+    try {
+      const res = await api('/api/redeem', { body: { key } });
+      if (res.admin) {
+        state.admin = true;
+        toast('admin unlocked', 'ok');
+        await loadMe();
+        go('/admin');
+        return;
+      }
+      toast('Pro added — ' + (res.days || 30) + ' days', 'ok');
+      await loadMe();
+      render();
+    } catch (ex) {
+      err.textContent = ex.message;
+    }
+  };
+}
+
+async function viewAwaiting() {
+  clearTimers();
+  let payments = [];
+  try {
+    payments = (await api('/api/payments')).payments;
+  } catch (err) {
+    toast(err.message, 'bad');
+  }
+  const open = payments.filter((p) => p.status === 'pending');
+
+  app.innerHTML =
+    '<section class="hero fade" style="padding-bottom:6px">' +
+    '<span class="eyebrow"><i class="dot"></i> awaiting payment</span>' +
+    '<h1>Pick the coin.<br><span class="shine">The address is yours.</span></h1>' +
+    '<p class="lead">A new address is derived for every order. It stays open for one hour. After the network confirms your payment, Pro is added at once.</p>' +
+    '</section>' +
+    '<section class="grid3 fade" style="margin-bottom:18px">' +
+    COINS.map((c) =>
+      '<button class="coin" data-coin="' + c.key + '">' +
+      '<div class="coin-top"><span class="coin-glyph">' + c.glyph + '</span><span class="badge">' + c.ticker + '</span></div>' +
+      '<div><div class="coin-name">' + c.name + '</div><div class="muted">' + c.note + '</div></div>' +
+      '</button>'
+    ).join('') +
+    '</section>' +
+    '<section id="paybox"></section>' +
+    (open.length
+      ? '<section class="card flush fade" style="margin-top:18px"><div class="row spread" style="padding:18px 20px"><span class="eyebrow">open orders</span><span class="muted">' + open.length + ' waiting</span></div><div id="openbox"></div></section>'
+      : '');
+
+  app.querySelectorAll('[data-coin]').forEach((el) => {
+    el.onclick = async () => {
+      app.querySelectorAll('[data-coin]').forEach((x) => x.classList.remove('sel'));
+      el.classList.add('sel');
+      const btn = el;
+      btn.disabled = true;
+      try {
+        const res = await api('/api/checkout', { body: { coin: el.dataset.coin } });
+        state.payment = res.payment;
+        showPayment(res.payment, res.usd, res.unitUsd);
+        toast('address ready', 'ok');
+      } catch (ex) {
+        toast(ex.message, 'bad');
+        btn.disabled = false;
+      }
+    };
+  });
+
+  if (open.length) renderOpen(open, payments);
+}
+
+function renderOpen(open, all) {
+  const box = document.getElementById('openbox');
+  if (!box) return;
+  box.innerHTML =
+    '<div class="scroll"><table class="table"><thead><tr><th>#</th><th>Coin</th><th>Address</th><th>Amount</th><th>Left</th><th></th></tr></thead><tbody>' +
+    open.map((p) =>
+      '<tr><td class="mono">' + p.id + '</td><td>' + esc(p.ticker) + '</td>' +
+      '<td class="mono">' + esc(p.address) + '</td>' +
+      '<td class="mono">' + p.expected + '</td>' +
+      '<td class="mono" data-left="' + p.id + '">' + mmss(new Date(p.expiresAt).getTime() - Date.now()) + '</td>' +
+      '<td><button class="btn ghost sm" data-show="' + p.id + '">Show</button></td></tr>'
+    ).join('') +
+    '</tbody></table></div>';
+  box.querySelectorAll('[data-show]').forEach((el) => {
+    el.onclick = () => {
+      const p = all.find((x) => String(x.id) === el.dataset.show);
+      if (p) showPayment(p);
+    };
+  });
+  state.timer = setInterval(() => {
+    box.querySelectorAll('[data-left]').forEach((el) => {
+      const p = open.find((x) => String(x.id) === el.dataset.left);
+      el.textContent = mmss(new Date(p.expiresAt).getTime() - Date.now());
+    });
+  }, 1000);
+}
+
+function showPayment(p, usd, unitUsd) {
+  const box = document.getElementById('paybox');
+  if (!box) return;
+  clearTimers();
+  const left = new Date(p.expiresAt).getTime() - Date.now();
+  const total = Math.max(1, new Date(p.expiresAt).getTime() - new Date(p.createdAt).getTime());
+  const pct = Math.max(0, Math.min(100, (left / total) * 100));
+
+  box.innerHTML =
+    '<div class="card fade" style="padding:clamp(18px,3vw,26px)">' +
+    '<div class="row spread"><span class="eyebrow"><i class="dot"></i> address ' + esc(p.ticker) + '</span>' +
+    '<span id="paystatus">' + statusBadge(p) + '</span></div>' +
+    '<div class="row spread" style="align-items:flex-end;margin:14px 0 6px;gap:18px">' +
+    '<div><div class="muted">send exactly</div><div class="big-amount">' + p.expected + ' ' + esc(p.ticker) + '</div>' +
+    (usd ? '<div class="muted">≈ $' + Number(usd).toFixed(2) + ' at $' + Number(unitUsd).toFixed(2) + '/' + esc(p.ticker) + '</div>' : '') +
+    '</div>' +
+    '<div style="text-align:right"><div class="muted">window closes in</div><div class="timer" id="paytimer">' + mmss(left) + '</div></div>' +
+    '</div>' +
+    '<div class="progress" style="margin:12px 0 16px"><i id="paybar" style="width:' + pct + '%"></i></div>' +
+    '<div class="address"><span style="flex:1">' + esc(p.address) + '</span><button class="btn sm" id="copyaddr">Copy</button></div>' +
+    '<p class="hint" style="margin-top:12px">Send only ' + esc(p.ticker) + ' to this address. The watcher reads the chain every 20 seconds and adds 30 days of Pro when the amount lands.</p>' +
+    '<div class="hairline"></div>' +
+    '<div class="row spread"><button class="btn ghost sm" id="backcoins">New order</button>' +
+    '<button class="btn ghost sm" id="refreshpay">Check now</button></div>' +
+    '</div>';
+
+  document.querySelectorAll('[data-coin]').forEach((x) => (x.disabled = false));
+  document.getElementById('copyaddr').onclick = () => copy(p.address);
+  document.getElementById('backcoins').onclick = () => {
+    state.payment = null;
+    viewAwaiting();
+  };
+  document.getElementById('refreshpay').onclick = () => pollPayment(p.id);
+
+  state.timer = setInterval(() => {
+    const t = new Date(p.expiresAt).getTime() - Date.now();
+    const el = document.getElementById('paytimer');
+    const bar = document.getElementById('paybar');
+    if (el) el.textContent = mmss(t);
+    if (bar) bar.style.width = Math.max(0, Math.min(100, (t / total) * 100)) + '%';
+  }, 1000);
+
+  state.poll = setInterval(() => pollPayment(p.id), 15000);
+}
+
+async function pollPayment(id) {
+  try {
+    const { payment } = await api('/api/payments/' + id);
+    const s = document.getElementById('paystatus');
+    if (s) s.innerHTML = statusBadge(payment);
+    if (payment.credited) {
+      clearTimers();
+      toast('payment confirmed — Pro added', 'ok');
+      await loadMe();
+      app.querySelectorAll('.card.fade').forEach((c) => c.classList.add('hover'));
+      const box = document.getElementById('paybox');
+      if (box)
+        box.insertAdjacentHTML(
+          'afterbegin',
+          '<div class="card fade" style="margin-bottom:16px;border-color:rgba(190,255,190,.3)"><div class="row spread">' +
+            '<div><b>Pro is active</b><div class="muted">30 days were added to your account.</div></div>' +
+            '<button class="btn primary sm" data-go-manage>Manage</button></div></div>'
+        );
+      const b = box && box.querySelector('[data-go-manage]');
+      if (b) b.onclick = () => go('/manage');
+    }
+  } catch (err) {
+    /* silent: retry on the next tick */
+  }
+}
+
+function locked() {
+  clearTimers();
+  app.innerHTML =
+    '<section class="card fade locked" style="margin-top:8vh">' +
+    '<span class="badge wait">pro required</span>' +
+    '<h2>Manage is part of Pro.</h2>' +
+    '<p style="max-width:44ch">One payment opens the config: bot token, messages, channels, wait rate, images and video.</p>' +
+    '<div class="row" style="justify-content:center">' +
+    '<button class="btn primary" data-go="/pricing">See Pricing — $3/mo</button>' +
+    '<button class="btn ghost" data-go="/pricing">Redeem a key</button>' +
+    '</div></section>';
+  app.querySelectorAll('[data-go]').forEach((el) => (el.onclick = () => go(el.dataset.go)));
+}
+
+async function viewManage() {
+  clearTimers();
+  if (!state.me || !state.me.pro) return locked();
+
+  let data;
+  try {
+    data = await api('/api/config');
+  } catch (err) {
+    toast(err.message, 'bad');
+    return locked();
+  }
+  const c = data.config;
+  state.cfg = c;
+
+  app.innerHTML =
+    '<section class="hero fade" style="padding-bottom:4px">' +
+    '<span class="eyebrow"><i class="dot ' + (c.running ? '' : 'off') + '"></i> ' + (c.running ? 'loop running' : 'loop idle') + '</span>' +
+    '<h1>Manage<span class="shine">.</span></h1>' +
+    '<p class="lead">One config. Save the token, the messages, the channels and the media. Start when ready; stop at any time.</p>' +
+    '</section>' +
+    '<section class="grid2 fade">' +
+    '<div class="card">' +
+    '<div class="row spread"><span class="eyebrow">setup</span>' +
+    (c.running ? '<span class="badge on">live</span>' : '<span class="badge">idle</span>') + '</div>' +
+    '<div class="stack" style="margin-top:14px;gap:14px">' +
+    '<div class="field"><label class="label" for="cname">Configuration name</label>' +
+    '<input class="input" id="cname" value="' + esc(c.name) + '" maxlength="40" placeholder="acc 1">' +
+    '<span class="hint">Defaults to acc 1. One config per account.</span></div>' +
+    '<div class="field"><label class="label" for="ctoken">Bot token</label>' +
+    '<input class="input mono" id="ctoken" type="password" autocomplete="off" placeholder="' + (c.tokenValid ? esc(c.tokenHint || 'saved') : 'paste the bot token') + '">' +
+    '<span class="hint">' + (c.tokenValid ? 'A token is saved and was checked by Discord.' : 'Discord Developer Portal, Bot tab, Reset Token. It is checked the moment you save it and stored encrypted.') + '</span></div>' +
+    '<div class="field"><label class="label">Wait rate (seconds)</label>' +
+    '<input class="input mono" id="cwait" type="number" min="3" max="3600" value="' + Number(c.waitSeconds) + '">' +
+    '<span class="hint">Time between passes of the loop. Minimum 3 seconds.</span></div>' +
+    '<div class="field"><label class="label" for="cch">Channel ids</label>' +
+    '<textarea class="textarea" id="cch" placeholder="112233445566778899, 998877665544332211">' + esc(c.channels) + '</textarea>' +
+    '<span class="hint">Commas, dots or spaces all work. Each pass sends to every channel at the same moment.</span></div>' +
+    '</div>' +
+    '</div>' +
+    '<div class="stack">' +
+    '<div class="card">' +
+    '<div class="row spread"><span class="eyebrow">messages</span><button class="btn ghost sm" id="addmsg">+ Add message</button></div>' +
+    '<div class="msglist" id="msgs" style="margin-top:12px"></div>' +
+    '<span class="hint" style="margin-top:8px">The loop plays them in order: Hi, then Hello, then back to Hi.</span>' +
+    '</div>' +
+    '<div class="card">' +
+    '<div class="row spread"><span class="eyebrow">media</span><span class="muted">8 images · 4 videos</span></div>' +
+    '<div class="mediagrid" id="imgs" style="margin-top:12px"></div>' +
+    '<button class="btn ghost sm" id="addimg" style="margin-top:8px">+ Add image</button>' +
+    '<div class="mediagrid" id="vids" style="margin-top:14px"></div>' +
+    '<button class="btn ghost sm" id="addvid" style="margin-top:8px">+ Add video</button>' +
+    '<span class="hint" style="margin-top:8px">Direct https links. Each pass attaches the current images and videos to the message.</span>' +
+    '</div>' +
+    '</div>' +
+    '</section>' +
+    '<section class="card fade" style="margin-top:18px">' +
+    '<div class="row spread" style="gap:12px">' +
+    '<div class="row" style="gap:8px">' +
+    '<button class="btn primary" id="save">Save config</button>' +
+    (c.running
+      ? '<button class="btn danger" id="stop">Stop</button>'
+      : '<button class="btn" id="start">Start</button>') +
+    '<button class="btn ghost" id="logbtn">Send log</button>' +
+    '</div>' +
+    '<span class="muted" id="savestate"></span>' +
+    '</div>' +
+    '<div id="logbox" style="margin-top:14px"></div>' +
+    '</section>';
+
+  const msgs = document.getElementById('msgs');
+  const imgs = document.getElementById('imgs');
+  const vids = document.getElementById('vids');
+
+  function msgRow(value) {
+    const row = document.createElement('div');
+    row.className = 'msgrow';
+    row.innerHTML =
+      '<input class="input" maxlength="1000" placeholder="message text" value="' + esc(value || '') + '">' +
+      '<button class="iconbtn" title="remove" type="button">×</button>';
+    row.querySelector('button').onclick = () => {
+      if (msgs.children.length === 1) return toast('keep at least one message', 'bad');
+      row.remove();
+    };
+    return row;
+  }
+
+  function mediaRow(box, value, kind) {
+    const row = document.createElement('div');
+    row.className = 'msgrow';
+    row.innerHTML =
+      '<input class="input mono" placeholder="https://… ' + kind + '" value="' + esc(value || '') + '">' +
+      '<button class="iconbtn" title="remove" type="button">×</button>';
+    row.querySelector('button').onclick = () => row.remove();
+    box.appendChild(row);
+  }
+
+  (c.messages && c.messages.length ? c.messages : ['Hi']).forEach((m) => msgs.appendChild(msgRow(m)));
+  (c.images || []).slice(0, 8).forEach((u) => mediaRow(imgs, u, 'image'));
+  (c.videos || []).slice(0, 4).forEach((u) => mediaRow(vids, u, 'video'));
+
+  document.getElementById('addmsg').onclick = () => {
+    if (msgs.children.length >= 20) return toast('20 messages is the limit', 'bad');
+    msgs.appendChild(msgRow(''));
+    msgs.lastChild.querySelector('input').focus();
+  };
+  document.getElementById('addimg').onclick = () => {
+    if (imgs.children.length >= 8) return toast('8 images is the limit', 'bad');
+    mediaRow(imgs, '', 'image');
+  };
+  document.getElementById('addvid').onclick = () => {
+    if (vids.children.length >= 4) return toast('4 videos is the limit', 'bad');
+    mediaRow(vids, '', 'video');
+  };
+
+  function collect() {
+    return {
+      name: document.getElementById('cname').value.trim() || 'acc 1',
+      token: document.getElementById('ctoken').value.trim(),
+      waitSeconds: Number(document.getElementById('cwait').value) || 5,
+      channels: document.getElementById('cch').value,
+      messages: Array.from(msgs.querySelectorAll('input')).map((i) => i.value).filter((v) => v.trim()),
+      images: Array.from(imgs.querySelectorAll('input')).map((i) => i.value.trim()).filter(Boolean),
+      videos: Array.from(vids.querySelectorAll('input')).map((i) => i.value.trim()).filter(Boolean),
+    };
+  }
+
+  const saveBtn = document.getElementById('save');
+  saveBtn.onclick = async () => {
+    const note = document.getElementById('savestate');
+    saveBtn.disabled = true;
+    note.textContent = 'saving…';
+    try {
+      await api('/api/config', { body: collect() });
+      note.textContent = 'saved ' + fmtTime(new Date());
+      toast('config saved', 'ok');
+      await loadMe();
+      viewManage();
+    } catch (err) {
+      note.textContent = '';
+      toast(err.message, 'bad');
+      saveBtn.disabled = false;
+    }
+  };
+
+  const startBtn = document.getElementById('start');
+  if (startBtn)
+    startBtn.onclick = async () => {
+      startBtn.disabled = true;
+      try {
+        await api('/api/config', { body: collect() });
+        await api('/api/config/start', { body: {} });
+        toast('loop started', 'ok');
+        await loadMe();
+        viewManage();
+      } catch (err) {
+        toast(err.message, 'bad');
+        startBtn.disabled = false;
+      }
+    };
+
+  const stopBtn = document.getElementById('stop');
+  if (stopBtn)
+    stopBtn.onclick = async () => {
+      stopBtn.disabled = true;
+      try {
+        await api('/api/config/stop', { body: {} });
+        toast('loop stopped');
+        await loadMe();
+        viewManage();
+      } catch (err) {
+        toast(err.message, 'bad');
+        stopBtn.disabled = false;
+      }
+    };
+
+  document.getElementById('logbtn').onclick = async () => {
+    const box = document.getElementById('logbox');
+    box.innerHTML = '<div class="muted">loading…</div>';
+    try {
+      const { log } = await api('/api/config/log');
+      if (!log.length) {
+        box.innerHTML = '<div class="muted">No sends yet.</div>';
+        return;
+      }
+      box.innerHTML =
+        '<div class="scroll"><table class="table"><thead><tr><th>Time</th><th>Channel</th><th>Result</th></tr></thead><tbody>' +
+        log.map((l) =>
+          '<tr><td class="muted">' + fmtDate(l.created_at) + ' ' + fmtTime(l.created_at) + '</td>' +
+          '<td class="mono">' + esc(l.channel) + '</td>' +
+          '<td>' + (l.ok ? '<span class="badge on">sent</span>' : '<span class="badge bad">' + esc(l.error || 'failed') + '</span>') + '</td></tr>'
+        ).join('') +
+        '</tbody></table></div>';
+    } catch (err) {
+      box.innerHTML = '<div class="muted">' + esc(err.message) + '</div>';
+    }
+  };
+}
+
+async function viewAdmin() {
+  clearTimers();
+  if (!state.admin) {
+    app.innerHTML =
+      '<section class="card fade locked" style="margin-top:8vh">' +
+      '<span class="badge">admin</span><h2>Admin key required.</h2>' +
+      '<p>Redeem the admin key on the Pricing page to open this panel.</p>' +
+      '<button class="btn primary" data-go="/pricing">Go to Pricing</button></section>';
+    app.querySelectorAll('[data-go]').forEach((el) => (el.onclick = () => go(el.dataset.go)));
+    return;
+  }
+
+  app.innerHTML =
+    '<section class="hero fade" style="padding-bottom:4px">' +
+    '<span class="eyebrow"><i class="dot"></i> admin</span>' +
+    '<h1>Panel<span class="shine">.</span></h1>' +
+    '<p class="lead">Generate keys, read every account, revoke a plan.</p>' +
+    '</section>' +
+    '<section class="grid2 fade">' +
+    '<div class="card">' +
+    '<div class="row spread"><span class="eyebrow">keys</span><span class="badge">30 days each</span></div>' +
+    '<div class="row" style="margin-top:14px;gap:8px">' +
+    '<input class="input mono" id="kcount" type="number" min="1" max="50" value="1" style="width:90px">' +
+    '<button class="btn primary" id="gen">Generate</button>' +
+    '<button class="btn ghost" id="copykeys">Copy all unused</button>' +
+    '</div>' +
+    '<div id="keyout" class="stack" style="margin-top:14px;gap:6px"></div>' +
+    '</div>' +
+    '<div class="card">' +
+    '<span class="eyebrow">accounts</span>' +
+    '<div class="stat" style="margin-top:12px"><b id="acctcount">—</b><span class="muted">total accounts</span></div>' +
+    '<div class="hairline"></div>' +
+    '<p class="muted">Revoking drops the plan to now and stops the loop.</p>' +
+    '</div>' +
+    '</section>' +
+    '<section class="card flush fade" style="margin-top:18px">' +
+    '<div class="row spread" style="padding:18px 20px"><span class="eyebrow">all accounts</span>' +
+    '<button class="btn ghost sm" id="reload">Reload</button></div>' +
+    '<div id="acctbox" class="scroll"><div class="muted" style="padding:0 20px 20px">loading…</div></div>' +
+    '</section>' +
+    '<section class="card flush fade" style="margin-top:18px">' +
+    '<div class="row spread" style="padding:18px 20px"><span class="eyebrow">redeem keys</span><span class="muted" id="keystat"></span></div>' +
+    '<div id="allkeys" class="scroll"><div class="muted" style="padding:0 20px 20px">loading…</div></div>' +
+    '</section>';
+
+  async function loadAccounts() {
+    const box = document.getElementById('acctbox');
+    try {
+      const { accounts } = await api('/api/admin/accounts');
+      document.getElementById('acctcount').textContent = accounts.length;
+      box.innerHTML =
+        '<table class="table"><thead><tr><th>#</th><th>User</th><th>Plan</th><th>Expires</th><th>Orders</th><th>Joined</th><th></th></tr></thead><tbody>' +
+        accounts.map((a) =>
+          '<tr><td class="mono">' + a.id + '</td><td>' + esc(a.username) + '</td>' +
+          '<td>' + (a.active ? '<span class="badge on">pro</span>' : '<span class="badge">free</span>') + '</td>' +
+          '<td class="muted">' + fmtDate(a.plan_expires_at) + '</td>' +
+          '<td class="mono">' + a.orders + '</td>' +
+          '<td class="muted">' + fmtDate(a.created_at) + '</td>' +
+          '<td>' + (a.active ? '<button class="btn danger sm" data-revoke="' + a.id + '">Revoke</button>' : '') + '</td></tr>'
+        ).join('') +
+        '</tbody></table>';
+      box.querySelectorAll('[data-revoke]').forEach((el) => {
+        el.onclick = async () => {
+          el.disabled = true;
+          try {
+            await api('/api/admin/revoke', { body: { userId: Number(el.dataset.revoke) } });
+            toast('plan revoked', 'ok');
+            loadAccounts();
+          } catch (err) {
+            toast(err.message, 'bad');
+            el.disabled = false;
+          }
+        };
+      });
+    } catch (err) {
+      box.innerHTML = '<div class="muted" style="padding:0 20px 20px">' + esc(err.message) + '</div>';
+    }
+  }
+
+  let keyRows = [];
+  async function loadKeys() {
+    const box = document.getElementById('allkeys');
+    try {
+      const { keys } = await api('/api/admin/keys');
+      keyRows = keys;
+      document.getElementById('keystat').textContent =
+        keys.filter((k) => !k.used_at).length + ' unused / ' + keys.length;
+      box.innerHTML =
+        '<table class="table"><thead><tr><th>Key</th><th>Days</th><th>State</th><th>Made</th><th></th></tr></thead><tbody>' +
+        keys.map((k) =>
+          '<tr><td class="mono">' + esc(k.code) + '</td><td class="mono">' + k.days + '</td>' +
+          '<td>' + (k.used_at ? '<span class="badge">used by ' + esc(k.used_by || '?') + '</span>' : '<span class="badge on">unused</span>') + '</td>' +
+          '<td class="muted">' + fmtDate(k.created_at) + '</td>' +
+          '<td><button class="btn ghost sm" data-copy="' + esc(k.code) + '">Copy</button></td></tr>'
+        ).join('') +
+        '</tbody></table>';
+      box.querySelectorAll('[data-copy]').forEach((el) => (el.onclick = () => copy(el.dataset.copy)));
+    } catch (err) {
+      box.innerHTML = '<div class="muted" style="padding:0 20px 20px">' + esc(err.message) + '</div>';
+    }
+  }
+
+  document.getElementById('gen').onclick = async () => {
+    const n = Number(document.getElementById('kcount').value) || 1;
+    try {
+      const res = await api('/api/admin/keys', { body: { count: n } });
+      document.getElementById('keyout').innerHTML = res.keys
+        .map((k) => '<div class="address" style="padding:9px 11px">' + esc(k.code) + '</div>')
+        .join('');
+      toast(res.keys.length + ' key(s) made', 'ok');
+      loadKeys();
+    } catch (err) {
+      toast(err.message, 'bad');
+    }
+  };
+
+  document.getElementById('copykeys').onclick = () => {
+    const unused = keyRows.filter((k) => !k.used_at).map((k) => k.code);
+    if (!unused.length) return toast('no unused keys', 'bad');
+    copy(unused.join('\n'));
+  };
+
+  document.getElementById('reload').onclick = () => {
+    loadAccounts();
+    loadKeys();
+  };
+
+  loadAccounts();
+  loadKeys();
+}
+
+/* ---------------------------------------------------------------- boot ---- */
+
+async function loadMe() {
+  try {
+    const res = await api('/api/me');
+    state.me = res.user;
+    state.admin = !!res.admin;
+    state.cfg = res.config || null;
+  } catch (err) {
+    state.me = null;
+  }
+}
+
+async function render() {
+  window.scrollTo(0, 0);
+  renderTopbar();
+  const r = route();
+  const qs = (location.hash.split('?')[1] || '');
+
+  if (!state.me) {
+    if (r === '/login') return viewAuth(qs.includes('signup') ? 'signup' : 'login');
+    return viewAuth('login');
+  }
+
+  if (r === '/' ) return viewMain();
+  if (r === '/login') return go('/');
+  if (r === '/pricing') return viewPricing();
+  if (r === '/awaiting') return viewAwaiting();
+  if (r === '/manage') return viewManage();
+  if (r === '/admin') return viewAdmin();
+  viewMain();
+}
+
+window.addEventListener('hashchange', () => {
+  clearTimers();
+  render();
+});
+
+/* --------------------------------------------------------- background ----- */
+
+(function background() {
+  const canvas = document.getElementById('bg');
+  if (!canvas) return;
+  const ctx = canvas.getContext('2d');
+  const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  let w = 0;
+  let h = 0;
+  let dots = [];
+  const dpr = Math.min(2, window.devicePixelRatio || 1);
+
+  function size() {
+    w = canvas.clientWidth;
+    h = canvas.clientHeight;
+    canvas.width = Math.floor(w * dpr);
+    canvas.height = Math.floor(h * dpr);
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    const count = Math.min(80, Math.floor((w * h) / 26000));
+    dots = Array.from({ length: count }, () => ({
+      x: Math.random() * w,
+      y: Math.random() * h,
+      vx: (Math.random() - 0.5) * 0.16,
+      vy: (Math.random() - 0.5) * 0.16,
+      r: Math.random() * 1.3 + 0.4,
+    }));
+  }
+
+  function frame() {
+    ctx.clearRect(0, 0, w, h);
+    for (const d of dots) {
+      d.x += d.vx;
+      d.y += d.vy;
+      if (d.x < -20) d.x = w + 20;
+      if (d.x > w + 20) d.x = -20;
+      if (d.y < -20) d.y = h + 20;
+      if (d.y > h + 20) d.y = -20;
+      ctx.beginPath();
+      ctx.arc(d.x, d.y, d.r, 0, Math.PI * 2);
+      ctx.fillStyle = 'rgba(255,255,255,0.22)';
+      ctx.fill();
+    }
+    for (let i = 0; i < dots.length; i++) {
+      for (let j = i + 1; j < dots.length; j++) {
+        const a = dots[i];
+        const b = dots[j];
+        const dx = a.x - b.x;
+        const dy = a.y - b.y;
+        const dist = dx * dx + dy * dy;
+        if (dist < 15000) {
+          ctx.beginPath();
+          ctx.moveTo(a.x, a.y);
+          ctx.lineTo(b.x, b.y);
+          ctx.strokeStyle = 'rgba(255,255,255,' + (0.055 * (1 - dist / 15000)).toFixed(3) + ')';
+          ctx.lineWidth = 1;
+          ctx.stroke();
+        }
+      }
+    }
+    requestAnimationFrame(frame);
+  }
+
+  size();
+  window.addEventListener('resize', size);
+  if (!reduce) requestAnimationFrame(frame);
+})();
+
+loadMe().then(() => {
+  document.getElementById('boot').classList.add('gone');
+  if (!location.hash) location.hash = '#/';
+  render();
+});
