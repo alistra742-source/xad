@@ -271,3 +271,16 @@ the time it needs (typing state plus send per channel). The next pass is
 scheduled from the previous pass start, so the send time inside a pass does
 not add to the wait. If a pass takes longer than the rate, the next starts
 right away. The first pass starts 150 ms after Start.
+
+
+## Loop fixes
+
+- Start runs the first pass 150 ms after the click. Before, the selfbot REST
+  client lost its token on the 401 from the typing call, so every send failed
+  with "Expected token to be set". The sender now sets the token before each
+  request. It uses the library's own stealth REST client (`createSelfbotREST`).
+- Each Start clears the send log for that account, so the log always belongs
+  to the current run.
+- Images and videos come only from Upload. Manage has no link fields, the
+  server drops any image or video URL that is not an `/uploads/<id>/<file>`
+  path, and old link entries are hidden.

@@ -711,15 +711,23 @@ async function viewManage() {
     return row;
   }
 
-  function mediaRow(box, value, kind) {
+  // Files only: a row is one uploaded file from the phone or computer.
+  // There is no link field.
+  function mediaRow(box, value, kind, openPicker) {
     const row = document.createElement('div');
     row.className = 'msgrow';
+    row.dataset.url = value || '';
     row.innerHTML =
-      '<input class="input mono" placeholder="https://… ' + kind + '" value="' + esc(value || '') + '">' +
-      '<button class="btn ghost sm" type="button" data-pick title="upload from this device">Upload</button>' +
+      '<span class="input mono" data-name style="display:flex;align-items:center;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:' +
+      (value ? 'inherit' : 'var(--muted, #888)') + '">' +
+      (value ? esc(String(value).split('/').pop()) : 'no file yet') +
+      '</span>' +
+      '<button class="btn ghost sm" type="button" data-pick title="upload from this device">' +
+      (value ? 'Replace' : 'Upload') +
+      '</button>' +
       '<button class="iconbtn" title="remove" type="button" data-rm>×</button>' +
       '<input type="file" accept="' + (kind === 'video' ? 'video/*' : 'image/*') + '" style="display:none">';
-    const input = row.querySelector('input.mono');
+    const name = row.querySelector('[data-name]');
     const pick = row.querySelector('[data-pick]');
     const file = row.querySelector('input[type=file]');
     row.querySelector('[data-rm]').onclick = () => row.remove();
@@ -728,7 +736,6 @@ async function viewManage() {
       const f = file.files && file.files[0];
       if (!f) return;
       pick.disabled = true;
-      const label = pick.textContent;
       pick.textContent = '…';
       try {
         const res = await fetch('/api/upload/' + kind, {
@@ -739,21 +746,27 @@ async function viewManage() {
         });
         const data = await res.json().catch(() => null);
         if (!res.ok) throw new Error((data && data.error) || 'upload failed (' + res.status + ')');
-        input.value = data.url;
+        row.dataset.url = data.url;
+        name.textContent = f.name || 'file';
+        name.style.color = 'inherit';
+        pick.textContent = 'Replace';
         toast(kind + ' uploaded — press Save config', 'ok');
       } catch (err) {
         toast(err.message, 'bad');
       }
       pick.disabled = false;
-      pick.textContent = label;
+      if (pick.textContent === '…') pick.textContent = row.dataset.url ? 'Replace' : 'Upload';
       file.value = '';
     };
     box.appendChild(row);
+    if (openPicker) file.click();
   }
 
   (c.messages && c.messages.length ? c.messages : ['Hi']).forEach((m) => msgs.appendChild(msgRow(m)));
-  (c.images || []).slice(0, 8).forEach((u) => mediaRow(imgs, u, 'image'));
-  (c.videos || []).slice(0, 4).forEach((u) => mediaRow(vids, u, 'video'));
+  // Old link entries are not shown: only uploaded files are kept.
+  const isUpload = (u) => /^https?:\/\/[^/]+\/uploads\/\d+\/[a-f0-9]+\.(png|jpe?g|gif|webp|mp4|webm|mov)$/i.test(String(u || ''));
+  (c.images || []).filter(isUpload).slice(0, 8).forEach((u) => mediaRow(imgs, u, 'image'));
+  (c.videos || []).filter(isUpload).slice(0, 4).forEach((u) => mediaRow(vids, u, 'video'));
 
   document.getElementById('addmsg').onclick = () => {
     if (msgs.children.length >= 20) return toast('20 messages is the limit', 'bad');
@@ -762,11 +775,11 @@ async function viewManage() {
   };
   document.getElementById('addimg').onclick = () => {
     if (imgs.children.length >= 8) return toast('8 images is the limit', 'bad');
-    mediaRow(imgs, '', 'image');
+    mediaRow(imgs, '', 'image', true);
   };
   document.getElementById('addvid').onclick = () => {
     if (vids.children.length >= 4) return toast('4 videos is the limit', 'bad');
-    mediaRow(vids, '', 'video');
+    mediaRow(vids, '', 'video', true);
   };
 
   function collect() {
@@ -780,8 +793,8 @@ async function viewManage() {
       waitSeconds: Number(val('cwait')) || 5,
       channels: val('cch'),
       messages: Array.from(msgs.querySelectorAll('input')).map((i) => i.value).filter((v) => v.trim()),
-      images: Array.from(imgs.querySelectorAll('input')).map((i) => i.value.trim()).filter(Boolean),
-      videos: Array.from(vids.querySelectorAll('input')).map((i) => i.value.trim()).filter(Boolean),
+      images: Array.from(imgs.children).map((r) => r.dataset.url).filter(Boolean),
+      videos: Array.from(vids.children).map((r) => r.dataset.url).filter(Boolean),
     };
   }
 

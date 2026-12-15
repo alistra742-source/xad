@@ -72,10 +72,14 @@ app.use(auth.loadUser);
 
 const ah = (fn) => (req, res, next) => Promise.resolve(fn(req, res, next)).catch(next);
 
+// Media comes only from the Upload button. A pasted link is not accepted.
+const UPLOAD_PATH = /^\/uploads\/\d+\/[a-f0-9]+\.(png|jpe?g|gif|webp|mp4|webm|mov)$/;
 function cleanUrl(u) {
   try {
     const url = new URL(String(u));
-    return url.protocol === 'http:' || url.protocol === 'https:' ? url.toString() : null;
+    if (url.protocol !== 'http:' && url.protocol !== 'https:') return null;
+    if (!UPLOAD_PATH.test(url.pathname)) return null;
+    return url.toString();
   } catch {
     return null;
   }
@@ -530,6 +534,8 @@ app.post(
     const c = r.rows[0];
     if (!c || !c.token_enc) return res.status(400).json({ error: 'save a valid user token first' });
     if (!discord.parseChannels(c.channels).length) return res.status(400).json({ error: 'add at least one channel id' });
+    // Every new start begins with an empty log.
+    await db.q('DELETE FROM send_log WHERE user_id = $1', [req.user.id]);
     await db.q('UPDATE configs SET running = true, updated_at = now() WHERE user_id = $1', [req.user.id]);
     discord.start(req.user.id);
     res.json({ ok: true, running: true });
