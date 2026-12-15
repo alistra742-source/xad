@@ -165,12 +165,20 @@ function renderTopbar() {
   const out = document.getElementById('logout');
   if (out)
     out.onclick = async () => {
-      await api('/api/auth/logout', { body: {} });
+      out.disabled = true;
+      try {
+        await api('/api/auth/logout', { body: {} });
+      } catch (err) {
+        toast(err.message, 'bad');
+      }
       state.me = null;
       state.admin = false;
       state.cfg = null;
       toast('signed out');
+      // Sign out at once, then ask the server who we are to be sure.
+      renderTopbar();
       go('/');
+      loadMe().then(() => renderTopbar());
     };
 }
 
