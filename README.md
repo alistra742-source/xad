@@ -294,3 +294,26 @@ loop sees one, it stops at once, stores the Discord text in
 `configs.last_error`, and Manage shows a red card that says the loop stopped
 and how to lift the limit (verify email and phone, use the account normally
 for some hours or days, then press Start). Start clears `last_error`.
+
+## Media attachments
+
+Uploaded images and videos go out as real Discord attachments (multipart
+`files[n]`), not as embeds with a site link: Discord cannot fetch a private
+`/uploads/...` URL, so link embeds never showed the picture. Each upload is
+also stored in the `uploads` table, so it still serves and still sends after
+a redeploy. Only the owner's own uploads are attached. Max 10 attachments
+per message.
+
+## Auto reply to new message requests
+
+Manage has a switch "Auto reply to new message requests" and a custom text.
+While it is on (and the plan is active), `lib/autoreply.js` checks
+`GET /users/@me/channels` every 9 seconds. A channel that is a pending
+message request (`is_message_request: true`, not spam) from a user the
+account never talked to is accepted with
+`PUT /channels/{id}/recipients/@me {"consent_status":2}`, then the custom
+text is sent one time. The claim row in `auto_reply_log` is unique per
+`(user_id, recipient_id)` and is written before the send, so the same
+person can never get the reply twice, even after a restart. Normal DMs with
+people already talked to are skipped. Tune the interval with
+`AUTO_REPLY_POLL_MS`.

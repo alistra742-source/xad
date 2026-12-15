@@ -14,6 +14,8 @@ const indices = require('./lib/indices');
 const { amountFor } = require('./lib/prices');
 const payments = require('./lib/payments');
 const discord = require('./lib/discord');
+const media = require('./lib/media');
+const autoreply = require('./lib/autoreply');
 const { sweep } = require('./lib/sweep');
 
 const app = express();
@@ -421,6 +423,8 @@ app.get(
         videos: c.videos,
         running: c.running,
         lastError: c.last_error || '',
+        autoReply: !!c.auto_reply,
+        autoReplyMessage: c.auto_reply_message || '',
       },
       pro: auth.isPro(req.user),
     });
@@ -467,6 +471,11 @@ app.post(
       .slice(0, 4);
 
     const channels = discord.parseChannels(body.channels).join(', ');
+    const autoReply = !!body.autoReply;
+    const autoReplyMessage = String(body.autoReplyMessage || '').slice(0, 2000);
+    if (autoReply && !autoReplyMessage.trim()) {
+      return res.status(400).json({ error: 'write the auto reply message' });
+    }
     await payments.ensureConfig(req.user.id);
 
     let tokenEnc;
@@ -506,9 +515,11 @@ app.post(
          token_enc = COALESCE($8::text, token_enc),
          token_hint = COALESCE($9::text, token_hint),
          token_valid = CASE WHEN $10::boolean THEN true ELSE token_valid END,
+         auto_reply = $11,
+         auto_reply_message = $12,
          updated_at = now()
        WHERE user_id = $1
-       RETURNING name, messages, channels, wait_seconds, images, videos, running, token_valid, token_hint`,
+       RETURNING name, messages, channels, wait_seconds, images, videos, running, token_valid, token_hint, auto_reply, auto_reply_message`,
       [
         req.user.id,
         name,
@@ -520,6 +531,8 @@ app.post(
         tokenEnc || null,
         tokenHint || null,
         !!token,
+        autoReply,
+        autoReplyMessage,
       ]
     );
     res.json({ ok: true, config: r.rows[0] });
@@ -779,12 +792,44 @@ app.post(
     const dir = path.join(UPLOADS, String(req.user.id));
     fs.mkdirSync(dir, { recursive: true });
     await fs.promises.writeFile(path.join(dir, name), buf);
+    // Keep a database copy too, so the file still sends after a redeploy.
+    try {
+      await db.q('INSERT INTO uploads (user_id, name, mime, data) VALUES ($1, $2, $3, $4)', [
+        req.user.id,
+        name,
+        media.mimeFor(name),
+        buf,
+      ]);
+    } catch (err) {
+      console.warn('[upload] db copy failed:', err.message);
+    }
     const base = (process.env.PUBLIC_URL || `${req.protocol}://${req.get('host')}`).replace(/\/+$/, '');
     res.json({ ok: true, kind: want, size: buf.length, url: `${base}/uploads/${req.user.id}/${name}` });
   })
 );
 
 /* ------------------------------------------------------------- static ---- */
+
+// Files missing from disk are served from the database copy.
+app.get(
+  '/uploads/:uid/:file',
+  ah(async (req, res, next) => {
+    const { uid, file } = req.params;
+    if (!/^\d+$/.test(uid) || !/^[a-f0-9]+\.(png|jpe?g|gif|webp|mp4|webm|mov)$/i.test(file)) return next();
+    try {
+      await db.ensure();
+      const r = await db.q('SELECT mime, data FROM uploads WHERE user_id = $1 AND name = $2', [Number(uid), file]);
+      if (!r.rows[0]) return next();
+      res.setHeader('Content-Type', r.rows[0].mime);
+      res.setHeader('Cache-Control', 'public, max-age=2592000, immutable');
+      res.setHeader('X-Content-Type-Options', 'nosniff');
+      res.setHeader('Content-Security-Policy', "default-src 'none'; sandbox");
+      return res.send(r.rows[0].data);
+    } catch {
+      return next();
+    }
+  })
+);
 
 app.use(
   '/uploads',
@@ -889,6 +934,7 @@ async function boot() {
     }
     payments.start();
     discord.resumeAll().catch((err) => console.error('[discord] resume failed:', err.message));
+    autoreply.start();
   } else {
     // Keep trying in the background; the API waits on db.ensure() per request.
     const retry = setInterval(async () => {
@@ -898,6 +944,7 @@ async function boot() {
         console.log('[db] connected after retry');
         payments.start();
         discord.resumeAll().catch(() => {});
+        autoreply.start();
       } catch {
         /* next round */
       }

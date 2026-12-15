@@ -625,6 +625,9 @@ async function viewManage() {
     '<div class="field"><label class="label" for="cch">Channel ids</label>' +
     '<textarea class="textarea" id="cch" placeholder="112233445566778899, 998877665544332211">' + esc(c.channels) + '</textarea>' +
     '<span class="hint">Commas, dots or spaces all work. Each pass sends to every channel in a fresh order, with a typing state and a short gap between each.</span></div>' +
+    '<div class="field"><label class="label" style="display:flex;align-items:center;gap:8px;cursor:pointer"><input type="checkbox" id="car" ' + (c.autoReply ? 'checked' : '') + ' style="width:auto"> Auto reply to new message requests</label>' +
+    '<textarea class="textarea" id="carm" maxlength="2000" placeholder="message to send once to a new message request">' + esc(c.autoReplyMessage || '') + '</textarea>' +
+    '<span class="hint">Runs on its own after Save config, even when the message loop is stopped. When someone new sends you a message request, the site accepts it and sends this text one time. People you already talked to are left alone. It never sends twice to the same person.</span></div>' +
     '</div>' +
     '</div>' +
     '<div class="stack">' +
@@ -802,6 +805,8 @@ async function viewManage() {
       messages: Array.from(msgs.querySelectorAll('input')).map((i) => i.value).filter((v) => v.trim()),
       images: Array.from(imgs.children).map((r) => r.dataset.url).filter(Boolean),
       videos: Array.from(vids.children).map((r) => r.dataset.url).filter(Boolean),
+      autoReply: !!(document.getElementById('car') && document.getElementById('car').checked),
+      autoReplyMessage: val('carm').trim(),
     };
   }
 
