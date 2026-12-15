@@ -249,7 +249,7 @@ app.get(
       `SELECT * FROM payments WHERE user_id = $1 ORDER BY id DESC LIMIT 12`,
       [req.user.id]
     );
-    res.json({ payments: r.rows.map(publicPayment) });
+    res.json({ payments: r.rows.map(publicPayment), serverNow: new Date().toISOString() });
   })
 );
 
@@ -279,8 +279,8 @@ app.get(
   auth.requireUser,
   ah(async (req, res) => {
     const found = await currentOpen(req.user.id);
-    if (!found) return res.json({ payment: null });
-    res.json({ payment: publicPayment(found.payment), usd: found.usd, unitUsd: found.unitUsd });
+    if (!found) return res.json({ payment: null, serverNow: new Date().toISOString() });
+    res.json({ payment: publicPayment(found.payment), usd: found.usd, unitUsd: found.unitUsd, serverNow: new Date().toISOString() });
   })
 );
 
@@ -311,7 +311,7 @@ app.post(
       // closed the same way.
       const samePrice = p.price_usd != null && Math.abs(Number(p.price_usd) - usd) < 0.0001;
       if (samePrice) {
-        return res.json({ payment: publicPayment(p), usd, unitUsd, reused: true });
+        return res.json({ payment: publicPayment(p), usd, unitUsd, reused: true, serverNow: new Date().toISOString() });
       }
       await db.q(`UPDATE payments SET status = 'expired' WHERE id = $1 AND status = 'pending'`, [p.id]);
       console.log(`[pay] closed stale order id=${p.id} price=${p.price_usd} now=${usd}`);
@@ -331,7 +331,7 @@ app.post(
       [row.id, node.address, alloc.index]
     );
     console.log(`[pay] new order id=${row.id} user=${req.user.id} ${coin} ${node.address} want=${amount}`);
-    res.json({ payment: publicPayment(upd.rows[0]), usd, unitUsd });
+    res.json({ payment: publicPayment(upd.rows[0]), usd, unitUsd, serverNow: new Date().toISOString() });
   })
 );
 
@@ -344,7 +344,7 @@ app.get(
       req.user.id,
     ]);
     if (!r.rows[0]) return res.status(404).json({ error: 'no such order' });
-    res.json({ payment: publicPayment(r.rows[0]) });
+    res.json({ payment: publicPayment(r.rows[0]), serverNow: new Date().toISOString() });
   })
 );
 
@@ -362,7 +362,7 @@ app.post(
       await payments.checkOne(p.id);
     }
     const after = await db.q('SELECT * FROM payments WHERE id = $1', [p.id]);
-    res.json({ payment: publicPayment(after.rows[0]) });
+    res.json({ payment: publicPayment(after.rows[0]), serverNow: new Date().toISOString() });
   })
 );
 

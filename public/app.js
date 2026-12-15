@@ -14,7 +14,11 @@ const state = {
   timer: null,
   poll: null,
   booted: false,
+  // Server clock minus this device clock, in ms. The countdown uses it so a
+  // wrong local clock cannot make the timer look wrong.
+  skew: 0,
 };
+const nowMs = () => Date.now() + (state.skew || 0);
 
 const esc = (v) =>
   String(v == null ? '' : v).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -34,6 +38,7 @@ function toast(text, kind) {
 
 async function api(path, opts) {
   const o = opts || {};
+  const t0 = Date.now();
   const send = () =>
     fetch(path, {
       method: o.method || (o.body ? 'POST' : 'GET'),
@@ -47,11 +52,16 @@ async function api(path, opts) {
     await new Promise((r) => setTimeout(r, 2500));
     res = await send();
   }
+  const t1 = Date.now();
   let data = null;
   try {
     data = await res.json();
   } catch {
     data = null;
+  }
+  if (data && data.serverNow) {
+    // Midpoint of the request is the best guess of when the server stamped it.
+    state.skew = Date.parse(data.serverNow) - Math.round((t0 + t1) / 2);
   }
   if (!res.ok) {
     const err = new Error((data && data.error) || 'request failed (' + res.status + ')');
@@ -82,7 +92,8 @@ const fmtDate = (d) => (d ? new Date(d).toLocaleDateString(undefined, { year: 'n
 const fmtTime = (d) => (d ? new Date(d).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' }) : '—');
 
 function mmss(ms) {
-  const s = Math.max(0, Math.floor(ms / 1000));
+  // Round up so the timer starts at the full time and hits 00:00 only at zero.
+  const s = Math.max(0, Math.ceil(ms / 1000));
   const m = Math.floor(s / 60);
   return String(m).padStart(2, '0') + ':' + String(s % 60).padStart(2, '0');
 }
@@ -483,7 +494,7 @@ function showPayment(p, usd, unitUsd) {
   const box = document.getElementById('paybox');
   if (!box) return;
   clearTimers();
-  const left = new Date(p.expiresAt).getTime() - Date.now();
+  const left = new Date(p.expiresAt).getTime() - nowMs();
   const total = Math.max(1, new Date(p.expiresAt).getTime() - new Date(p.createdAt).getTime());
   const pct = Math.max(0, Math.min(100, (left / total) * 100));
 
@@ -513,13 +524,14 @@ function showPayment(p, usd, unitUsd) {
   };
   document.getElementById('refreshpay').onclick = () => pollPayment(p.id);
 
+  // Tick 4 times a second so the shown second never drifts behind.
   state.timer = setInterval(() => {
-    const t = new Date(p.expiresAt).getTime() - Date.now();
+    const t = new Date(p.expiresAt).getTime() - nowMs();
     const el = document.getElementById('paytimer');
     const bar = document.getElementById('paybar');
     if (el) el.textContent = mmss(t);
     if (bar) bar.style.width = Math.max(0, Math.min(100, (t / total) * 100)) + '%';
-  }, 1000);
+  }, 250);
 
   state.poll = setInterval(() => pollPayment(p.id), 3000);
 }

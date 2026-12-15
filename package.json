@@ -14,6 +14,7 @@
     "@noble/curves": "^1.4.2",
     "@noble/hashes": "^1.4.0",
     "@solana/web3.js": "^1.95.3",
+    "@trickstarcandina/discordjs-selfbot": "^0.5.0",
     "bcryptjs": "^2.4.3",
     "bip39": "^3.1.0",
     "bitcoinjs-lib": "^6.1.5",

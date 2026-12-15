@@ -241,3 +241,25 @@ Playwright: the Node package is `camoucat` (older name `camoufox`) and it needs
 Juggler protocol and injects the device identity. No Selenium, no WebDriver and
 no extra stealth plugin is needed or wanted. `lib/browser.js` uses `camoucat`
 and falls back to `camoufox` if only that is installed.
+
+
+## Sender modes
+
+- `SEND_MODE=selfbot` (default): `lib/selfbot.js` sends through
+  `@trickstarcandina/discordjs-selfbot` 0.5.0, the maintained successor to the
+  archived `discord.js-selfbot-v13`. It is built on discord.js 14.28.1. The
+  sender uses its REST client with API v9, no `Bot` prefix, and the browser
+  headers from `lib/human.js`, so the library handles rate limits and retries.
+- `SEND_MODE=http`: the plain built-in REST sender (`lib/human.js`).
+- `SEND_MODE=browser`: Camoufox (see above).
+
+`discord.js-selfbot-v13` is archived and its npm page is deprecated. Do not
+add it. The other fork (`discord.js-selfbot-youtsuho-v13`) is older and still
+on discord.js 13.
+
+## Countdown timer
+
+Every payment response now carries `serverNow`. The page compares it with the
+local clock, keeps the difference, and computes the countdown from server
+time. The timer ticks four times a second and rounds up, so it starts at the
+full time and reaches 00:00 only at zero.
