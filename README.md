@@ -320,10 +320,12 @@ people already talked to are skipped. Tune the interval with
 
 ## Online status
 
-The account shows online in Discord on its own. `lib/presence.js` opens the
-selfbot library's gateway client with presence `status: "online"` for every
-Pro account that has a token and is active (message loop running or auto
-reply on), and closes it when the account is idle. It rechecks every 15
-seconds and also right after Save, Start and Stop. A failed login (bad
+The account shows online in Discord on its own as soon as a Pro account has
+a saved token, even when the loop is stopped and auto reply is off.
+`lib/presence.js` keeps the selfbot library's gateway client connected. It
+sends status `online` in the login (IDENTIFY) and again as a gateway
+presence update right after ready and every 45 seconds, so an invisible or
+idle phone session does not leave the account gray. If the connection
+drops, the next check (every 15 seconds) reconnects. A failed login (bad
 token) is retried no more than once a minute. Set `PRESENCE_MODE=off` to
 disable it.
