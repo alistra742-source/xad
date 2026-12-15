@@ -632,7 +632,7 @@ async function viewManage() {
     '<button class="btn ghost sm" id="addimg" style="margin-top:8px">+ Add image</button>' +
     '<div class="mediagrid" id="vids" style="margin-top:14px"></div>' +
     '<button class="btn ghost sm" id="addvid" style="margin-top:8px">+ Add video</button>' +
-    '<span class="hint" style="margin-top:8px">Direct https links. Each pass attaches the current images and videos to the message.</span>' +
+    '<span class="hint" style="margin-top:8px">Upload files from your phone or computer. Links are not accepted. Each pass attaches the current images and videos to the message.</span>' +
     '</div>' +
     '</div>' +
     '</section>' +
