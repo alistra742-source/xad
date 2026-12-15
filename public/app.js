@@ -614,7 +614,7 @@ async function viewManage() {
     '</span></div>' +
     '<div class="field"><label class="label">Wait rate (seconds)</label>' +
     '<input class="input mono" id="cwait" type="number" min="3" max="3600" value="' + Number(c.waitSeconds) + '">' +
-    '<span class="hint">Time between passes. Each gap gets a small random spread, and now and then a longer break.</span></div>' +
+    '<span class="hint">Exact time between pass starts, in seconds. If a pass takes longer than this, the next one starts right away.</span></div>' +
     '<div class="field"><label class="label" for="cch">Channel ids</label>' +
     '<textarea class="textarea" id="cch" placeholder="112233445566778899, 998877665544332211">' + esc(c.channels) + '</textarea>' +
     '<span class="hint">Commas, dots or spaces all work. Each pass sends to every channel in a fresh order, with a typing state and a short gap between each.</span></div>' +

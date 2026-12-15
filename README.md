@@ -263,3 +263,11 @@ Every payment response now carries `serverNow`. The page compares it with the
 local clock, keeps the difference, and computes the countdown from server
 time. The timer ticks four times a second and rounds up, so it starts at the
 full time and reaches 00:00 only at zero.
+
+## Send rate
+
+The wait rate in Manage is the exact time between pass starts. A pass takes
+the time it needs (typing state plus send per channel). The next pass is
+scheduled from the previous pass start, so the send time inside a pass does
+not add to the wait. If a pass takes longer than the rate, the next starts
+right away. The first pass starts 150 ms after Start.
