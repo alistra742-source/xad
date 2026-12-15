@@ -189,6 +189,18 @@ body::before {
   color: var(--ink-2);
 }
 
+.who.profile {
+  appearance: none;
+  cursor: pointer;
+  padding: 4px;
+  color: var(--ink-2);
+}
+
+.who.profile:hover {
+  border-color: var(--line-2);
+  color: var(--ink);
+}
+
 .avatar {
   width: 26px;
   height: 26px;

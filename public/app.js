@@ -144,11 +144,16 @@ function renderTopbar() {
       esc(state.me.username) +
       '</span><button class="btn ghost sm" id="logout">Log out</button></div>';
   } else {
+    // Guests see the site. The login form opens only from the profile button.
     right =
       '<div class="navlinks">' +
-      '<button class="btn ghost sm" data-go="/login">Sign in</button>' +
-      '<button class="btn primary sm" data-go="/login?signup">Create account</button>' +
-      '</div>';
+      link('/', 'Main') +
+      link('/pricing', 'Pricing') +
+      '</div>' +
+      '<button class="who profile" id="profile" data-go="/login" title="Profile" aria-label="Profile">' +
+      '<span class="avatar">' +
+      '<svg width="15" height="15" viewBox="0 0 16 16" fill="none"><circle cx="8" cy="5.2" r="2.7" stroke="currentColor" stroke-width="1.4"/><path d="M3 13.5c.7-2.6 2.6-4 5-4s4.3 1.4 5 4" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg>' +
+      '</span></button>';
   }
 
   topbar.innerHTML =
@@ -165,7 +170,7 @@ function renderTopbar() {
       state.admin = false;
       state.cfg = null;
       toast('signed out');
-      go('/login');
+      go('/');
     };
 }
 
@@ -280,6 +285,52 @@ function viewMain() {
   clearTimers();
   const pro = state.me && state.me.pro;
   const expires = state.me && state.me.planExpiresAt;
+
+  if (!state.me) {
+    app.innerHTML =
+      '<section class="hero fade">' +
+      '<span class="eyebrow"><i class="dot"></i> auto advance</span>' +
+      '<h1>Messages that<br><span class="shine">look human.</span></h1>' +
+      '<p class="lead">AutoAdv runs your message loop with a typing state, natural gaps and a fresh channel order on every pass. Save your config, then start and stop it when you want.</p>' +
+      '<div class="hero-actions">' +
+      '<button class="btn primary" data-go="/pricing">See Pricing</button>' +
+      '</div>' +
+      '</section>' +
+      '<section class="grid3 fade" style="margin-bottom:18px">' +
+      [['Price', '$2.50', 'per month'],
+       ['Configs', '1', 'per account'],
+       ['Auto reply', 'On', 'new message requests']]
+        .map((s) =>
+          '<div class="card"><div class="stat"><span class="muted">' + s[0] + '</span><b>' + s[1] + '</b><span class="muted">' + s[2] + '</span></div></div>'
+        ).join('') +
+      '</section>' +
+      '<section class="grid2 fade">' +
+      '<div class="card hover">' +
+      '<div class="row spread"><span class="eyebrow">manage</span><span class="badge">pro</span></div>' +
+      '<h2 style="margin:12px 0 6px">Your config</h2>' +
+      '<p>User token, message list, channel ids, wait rate, media. Start and stop at any time.</p>' +
+      '<div class="hairline"></div>' +
+      '<button class="btn primary" data-go="/pricing">Open Pricing</button>' +
+      '</div>' +
+      '<div class="card hover">' +
+      '<div class="row spread"><span class="eyebrow">delivery</span><span class="badge on">live</span></div>' +
+      '<h2 style="margin:12px 0 6px">Built to look human</h2>' +
+      '<p>Typing state before each message. Fresh channel order every pass. Random gaps and breaks. A browser-shaped client on every call.</p>' +
+      '</div>' +
+      '</section>' +
+      '<section class="fade" style="margin-top:34px">' +
+      '<span class="eyebrow"><i class="dot"></i> features</span>' +
+      '<h2 style="margin:12px 0 18px">What AutoAdv does.</h2>' +
+      '<div class="grid3">' +
+      FEATURES.map((f) =>
+        '<div class="card hover"><div class="checkline" style="margin-bottom:10px">' + CHECK + '<b>' + f[0] + '</b></div>' +
+        '<p class="muted">' + f[1] + '</p></div>'
+      ).join('') +
+      '</div>' +
+      '</section>';
+    app.querySelectorAll('[data-go]').forEach((el) => (el.onclick = () => go(el.dataset.go)));
+    return;
+  }
 
   app.innerHTML =
     '<section class="hero fade">' +
@@ -1130,8 +1181,10 @@ async function render() {
 
   if (!state.me) {
     if (r === '/login') return viewAuth(qs.includes('signup') ? 'signup' : 'login');
-    // A first visit lands on sign up, not on a login form.
-    return viewAuth('signup');
+    if (r === '/' || r === '') return viewMain();
+    if (r === '/pricing') return viewPricing();
+    // Protected pages ask for sign in when a guest opens them directly.
+    return viewAuth('login');
   }
 
   if (r === '/' ) return viewMain();
