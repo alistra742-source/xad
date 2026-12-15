@@ -363,7 +363,7 @@ function viewPricing() {
     '<div class="card hover">' +
     '<div class="row spread"><span class="badge on">pro</span><span class="muted">billed monthly</span></div>' +
     '<div class="row" style="align-items:baseline;gap:8px;margin:14px 0 4px">' +
-    '<span class="big-amount" style="font-size:44px">$0.20</span><span class="muted">/ month</span></div>' +
+    '<span class="big-amount" style="font-size:44px">$2.50</span><span class="muted">/ month</span></div>' +
     '<p>Everything the loop needs. One config, one user token, unlimited messages.</p>' +
     '<div class="hairline"></div>' +
     '<div class="stack" style="gap:11px">' +

@@ -31,7 +31,7 @@ public/            UI
 | `ADMIN_KEY` | Opens the admin panel through the redeem box. Never sent to the browser. |
 | `DATABASE_URL` | Postgres connection string (Railway gives this). |
 | `PORT` | HTTP port, default 3000. |
-| `PRICE_USD` | Plan price in USD, default 0.2. |
+| `PRICE_USD` | Plan price in USD, default 2.5. |
 | `TOLERANCE_USD` | How far under the price a payment may be and still count, default 0.1. |
 | `SOL_TREASURY`, `LTC_TREASURY`, `ETH_TREASURY` | Sweep targets. |
 | `WALLET_INDEX_OFFSET` | Added to the payment id to make the derivation index. Set once. |
@@ -165,9 +165,9 @@ skips it and takes the next index. Deleted rows, expired orders and a reset
 of the payments table do not bring an old address back. Old payments are
 backfilled at boot with the index `id + WALLET_INDEX_OFFSET`.
 
-The active price is printed at boot: `[boot] plan price $0.20 (default)`.
+The active price is printed at boot: `[boot] plan price $2.50 (default)`.
 If the line says `(from PRICE_USD env)`, the host has a `PRICE_USD` variable
-and that value wins. Remove it or set it to `0.20` to use the new price.
+and that value wins. Remove it or set it to `2.50` to use the new price.
 
 ## Uploads
 

@@ -900,7 +900,7 @@ function requiredEnv() {
   // Make the active price obvious in the deploy log. An old PRICE_USD value in
   // the host settings is the usual reason a site still shows the old price.
   const rawPrice = process.env.PRICE_USD;
-  const price = Number(rawPrice == null || rawPrice === '' ? 0.2 : rawPrice);
+  const price = Number(rawPrice == null || rawPrice === '' ? 2.5 : rawPrice);
   console.log(
     `[boot] plan price $${price.toFixed(2)}` +
       (rawPrice != null && rawPrice !== '' ? ' (from PRICE_USD env)' : ' (default)')
