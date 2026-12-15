@@ -189,7 +189,7 @@ app.post(
   ah(async (req, res) => {
     const username = String(req.body.username || '').trim();
     const password = String(req.body.password || '');
-    const r = await db.q('SELECT id, username, password_hash FROM users WHERE lower(username) = lower($1)', [
+    const r = await db.q('SELECT id, username, password_hash, is_admin FROM users WHERE lower(username) = lower($1)', [
       username,
     ]);
     const user = r.rows[0];
@@ -200,8 +200,8 @@ app.post(
       req.clientIp || null,
     ]);
     await payments.ensureConfig(user.id);
-    auth.setSession(res, { u: user.id });
-    res.json({ ok: true, user: { id: user.id, username: user.username } });
+    auth.setSession(res, user.is_admin ? { u: user.id, a: true } : { u: user.id });
+    res.json({ ok: true, user: { id: user.id, username: user.username }, admin: !!user.is_admin });
   })
 );
 
@@ -381,6 +381,9 @@ app.post(
     if (!code) return res.status(400).json({ error: 'enter a key' });
 
     if (auth.checkAdminKey(code)) {
+      // Remember the unlock on the account itself, so logging out does not
+      // remove the admin panel.
+      await db.q('UPDATE users SET is_admin = true WHERE id = $1', [req.user.id]);
       auth.setSession(res, { u: req.user.id, a: true });
       return res.json({ ok: true, admin: true });
     }

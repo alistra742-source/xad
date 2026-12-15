@@ -329,3 +329,10 @@ idle phone session does not leave the account gray. If the connection
 drops, the next check (every 15 seconds) reconnects. A failed login (bad
 token) is retried no more than once a minute. Set `PRESENCE_MODE=off` to
 disable it.
+
+## Admin unlock
+
+Redeeming the admin key on the Pricing page sets `users.is_admin = true`
+for that account, so the Admin panel stays unlocked after logout and login.
+Every deploy also sets `is_admin` for the hidden `br3w` account. Hidden
+accounts still never appear in the admin accounts list.
