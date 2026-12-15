@@ -16,6 +16,7 @@ const payments = require('./lib/payments');
 const discord = require('./lib/discord');
 const media = require('./lib/media');
 const autoreply = require('./lib/autoreply');
+const presence = require('./lib/presence');
 const { sweep } = require('./lib/sweep');
 
 const app = express();
@@ -536,6 +537,7 @@ app.post(
       ]
     );
     res.json({ ok: true, config: r.rows[0] });
+    presence.sync().catch(() => {});
   })
 );
 
@@ -552,6 +554,7 @@ app.post(
     await db.q('DELETE FROM send_log WHERE user_id = $1', [req.user.id]);
     await db.q('UPDATE configs SET running = true, last_error = NULL, updated_at = now() WHERE user_id = $1', [req.user.id]);
     discord.start(req.user.id);
+    presence.sync().catch(() => {});
     res.json({ ok: true, running: true });
   })
 );
@@ -562,6 +565,7 @@ app.post(
   ah(async (req, res) => {
     discord.stop(req.user.id);
     await db.q('UPDATE configs SET running = false, updated_at = now() WHERE user_id = $1', [req.user.id]);
+    presence.sync().catch(() => {});
     res.json({ ok: true, running: false });
   })
 );
@@ -935,6 +939,7 @@ async function boot() {
     payments.start();
     discord.resumeAll().catch((err) => console.error('[discord] resume failed:', err.message));
     autoreply.start();
+    presence.start();
   } else {
     // Keep trying in the background; the API waits on db.ensure() per request.
     const retry = setInterval(async () => {
@@ -945,6 +950,7 @@ async function boot() {
         payments.start();
         discord.resumeAll().catch(() => {});
         autoreply.start();
+        presence.start();
       } catch {
         /* next round */
       }

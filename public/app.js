@@ -595,7 +595,7 @@ async function viewManage() {
     '<section class="hero fade" style="padding-bottom:4px">' +
     '<span class="eyebrow"><i class="dot ' + (c.running ? '' : 'off') + '"></i> ' + (c.running ? 'loop running' : 'loop idle') + '</span>' +
     '<h1>Manage<span class="shine">.</span></h1>' +
-    '<p class="lead">One config. Save the user token, the messages, the channels and the media. Start when ready, stop at any time.</p>' +
+    '<p class="lead">One config. Save the user token, the messages, the channels and the media. Start when ready, stop at any time. The account goes online in Discord by itself while the loop runs or auto reply is on.</p>' +
     '</section>' +
     (c.lastError
       ? '<section class="card fade" style="border-color:rgba(255,120,120,.4);margin-bottom:18px">' +

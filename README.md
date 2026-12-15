@@ -317,3 +317,13 @@ text is sent one time. The claim row in `auto_reply_log` is unique per
 person can never get the reply twice, even after a restart. Normal DMs with
 people already talked to are skipped. Tune the interval with
 `AUTO_REPLY_POLL_MS`.
+
+## Online status
+
+The account shows online in Discord on its own. `lib/presence.js` opens the
+selfbot library's gateway client with presence `status: "online"` for every
+Pro account that has a token and is active (message loop running or auto
+reply on), and closes it when the account is idle. It rechecks every 15
+seconds and also right after Save, Start and Stop. A failed login (bad
+token) is retried no more than once a minute. Set `PRESENCE_MODE=off` to
+disable it.
