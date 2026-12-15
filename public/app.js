@@ -597,6 +597,13 @@ async function viewManage() {
     '<h1>Manage<span class="shine">.</span></h1>' +
     '<p class="lead">One config. Save the user token, the messages, the channels and the media. Start when ready, stop at any time.</p>' +
     '</section>' +
+    (c.lastError
+      ? '<section class="card fade" style="border-color:rgba(255,120,120,.4);margin-bottom:18px">' +
+        '<b>Discord limited sending on this account.</b>' +
+        '<div class="muted" style="margin-top:6px">Discord answered: “' + esc(c.lastError) + '”. The loop stopped so the account is not hit again.</div>' +
+        '<div class="muted" style="margin-top:8px">This is an account restriction from Discord, not a site error. To lift it: open Discord, verify your email and phone, use the account normally for some hours or days, then press Start again. Fewer channels and a longer wait rate make it less likely to happen.</div>' +
+        '</section>'
+      : '') +
     '<section class="grid2 fade">' +
     '<div class="card">' +
     '<div class="row spread"><span class="eyebrow">setup</span>' +

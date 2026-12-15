@@ -420,6 +420,7 @@ app.get(
         images: c.images,
         videos: c.videos,
         running: c.running,
+        lastError: c.last_error || '',
       },
       pro: auth.isPro(req.user),
     });
@@ -536,7 +537,7 @@ app.post(
     if (!discord.parseChannels(c.channels).length) return res.status(400).json({ error: 'add at least one channel id' });
     // Every new start begins with an empty log.
     await db.q('DELETE FROM send_log WHERE user_id = $1', [req.user.id]);
-    await db.q('UPDATE configs SET running = true, updated_at = now() WHERE user_id = $1', [req.user.id]);
+    await db.q('UPDATE configs SET running = true, last_error = NULL, updated_at = now() WHERE user_id = $1', [req.user.id]);
     discord.start(req.user.id);
     res.json({ ok: true, running: true });
   })

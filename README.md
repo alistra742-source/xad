@@ -284,3 +284,13 @@ right away. The first pass starts 150 ms after Start.
 - Images and videos come only from Upload. Manage has no link fields, the
   server drops any image or video URL that is not an `/uploads/<id>/<file>`
   path, and old link entries are hidden.
+
+## Discord sending limit
+
+Error codes 340001/340013 (server channels), 340002/340003 (DMs) and the
+other 3400xx "User Limitations" mean Discord limited sending for that
+account. It is not a site bug and no header or driver bypasses it. When the
+loop sees one, it stops at once, stores the Discord text in
+`configs.last_error`, and Manage shows a red card that says the loop stopped
+and how to lift the limit (verify email and phone, use the account normally
+for some hours or days, then press Start). Start clears `last_error`.
